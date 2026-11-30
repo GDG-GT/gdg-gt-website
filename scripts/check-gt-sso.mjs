@@ -1,5 +1,5 @@
 import {
-  gtOidcTest, gtProviderCallback, gtApplicationCallbacks,
+  gtOidcTest, gtOidcProduction, gtProviderCallback, gtApplicationCallbacks,
   validateGtDiscovery, validateGtSigningKeys,
 } from "./lib/gt-oidc.mjs";
 
@@ -14,16 +14,22 @@ async function publicJson(url) {
   return response.json();
 }
 try {
-  const discovery = await publicJson(gtOidcTest.discovery_url);
-  validateGtDiscovery(discovery);
+  const args = process.argv.slice(2);
+  if (args.length > 1 || (args.length && !["--test", "--production"].includes(args[0]))) {
+    throw new Error("Usage: node scripts/check-gt-sso.mjs [--production|--test]");
+  }
+  const production = args[0] !== "--test";
+  const profile = production ? gtOidcProduction : gtOidcTest;
+  const discovery = await publicJson(profile.discovery_url);
+  validateGtDiscovery(discovery, profile);
   validateGtSigningKeys(await publicJson(discovery.jwks_uri));
   console.log(JSON.stringify({
     metadata: "verified",
-    environment: "GT sso-upgrade test instance",
-    provider: gtOidcTest,
+    environment: production ? "GT production" : "GT sso-upgrade test instance",
+    provider: profile,
     registerAtGt: gtProviderCallback,
     supabaseRedirectAllowlist: gtApplicationCallbacks,
-    activation: "Metadata preflight only. Confirm hosted provider configuration and real sign-in acceptance before enabling member login; this test issuer is separate from production IAM.",
+    activation: "Metadata preflight only. Confirm hosted provider configuration and real sign-in acceptance before enabling member login; a metadata check alone does not establish login acceptance.",
   }, null, 2));
 } catch (error) {
   console.error("GT SSO preflight failed:", error.message);

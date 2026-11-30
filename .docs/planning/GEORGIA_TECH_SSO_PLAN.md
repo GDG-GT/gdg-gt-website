@@ -1,10 +1,20 @@
 # Georgia Tech SSO configuration and remaining scope
 
-GT IAM is preparing the test registration under **SCTASK0363981**. Jian Wang supplied the `sso-upgrade` discovery URL; the client ID and secret arrived on 2026-11-21. Jian confirmed the test service ready on 2026-11-23, and real GT login plus the Supabase code exchange/user verification succeeded that day. Google sign-in is excluded.
+## Production activation — 2026-11-30
+
+Jian confirmed the registration is in production and supplied `https://sso.gatech.edu/cas/oidc/.well-known`. Public metadata and RSA signing keys pass the protocol preflight. The exact issuer is `https://sso.gatech.edu/cas/oidc`; endpoints are pinned to that issuer. Updated the existing Supabase `custom:gatech` provider to these production URLs, retaining the saved client credentials, scopes, email requirement and existing callbacks. Reopened the provider and verified the saved URLs, then enabled it for acceptance.
+
+Production authorization used the owner's existing campus browser session. Supabase PKCE code exchange and authenticated user verification both returned200; application verification passed with confirmed verified GT email, immutable subject and fresh account/provider timestamps. Saved client credentials and production callback work. The diagnostic session was revoked204 and its code/verifier/tokens removed. No member row, points or permissions were changed. Full deployed website-session acceptance remains the next step before claiming activation complete; exact state is recorded privately in Deployment/production-sso-20261130/acceptance.json.
+
+`node scripts/check-gt-sso.mjs` now defaults to production. Use `--test` explicitly for the former sso-upgrade instance. Both profiles remain disabled templates; the preflight never changes hosted settings. Automated checks reject mixed test/production endpoints. Admin/Forms SSO remains separate and is not enabled by member SSO.
+
+## Previous test-instance work
+
+GT IAM prepared the test registration under **SCTASK0363981**. Jian Wang supplied the `sso-upgrade` discovery URL; the client ID and secret arrived on 2026-11-21. Jian confirmed the test service ready on 2026-11-23, and real GT login plus the Supabase code exchange/user verification succeeded that day. Google sign-in is excluded.
 
 ## Test-instance preparation — 2026-11-18
 
-The live discovery document and public signing keys were checked successfully. The exact public provider settings are in [scripts/lib/gt-oidc.mjs](../../scripts/lib/gt-oidc.mjs). Run `node scripts/check-gt-sso.mjs` from the repository root to recheck the pinned issuer, endpoints, code flow, S256 support, scopes, claims and public signing keys. This command is read-only and does not enable authentication.
+The live discovery document and public signing keys were checked successfully. The exact public provider settings are in [scripts/lib/gt-oidc.mjs](../../scripts/lib/gt-oidc.mjs). Run `node scripts/check-gt-sso.mjs --test` from the repository root to recheck the pinned issuer, endpoints, code flow, S256 support, scopes, claims and public signing keys. This command is read-only and does not enable authentication.
 
 | Setting | Value |
 | --- | --- |
@@ -93,4 +103,4 @@ The earlier pre-member-rewards statement that no SSO routes existed is supersede
    identities, disabled chapter accounts, account-link collisions and forged form
    verification. Verify the production-like integration before enabling the UI.
 
-Test-instance GT authentication and token/identity verification passed on 2026-11-23. Full website-session acceptance and production IAM registration remain pending.
+Test-instance GT authentication, token/identity verification and the full deployed desktop member-session test passed on 2026-11-23. Final logout stays on the member page without a navigation warning; old session cookies are rejected. Website flag and test provider are restored disabled and private captures deleted. This is a historical test acceptance record; see the production activation section above for current status. Physical iPhone/PWA context testing remains separate.
