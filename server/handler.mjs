@@ -1,3 +1,4 @@
+import { campusSsoRoutes } from "./campus-sso.mjs";
 import { mobileCheckinRoutes } from "./mobile-checkin.mjs";
 import { rewardsRoutes, rewardsOrigin } from "./rewards.mjs";
 import { rewardEventRoutes } from "./reward-events.mjs";
@@ -106,6 +107,9 @@ export function applicationHandler({
           })
         )
           return;
+        if (pathname.startsWith("/api/v1/sso/")) {
+          if (await campusSsoRoutes(request,response,{db,store,config,requestId})) return;
+        }
         if (pathname === "/api/v1/rewards/callback") {
           if (
             await rewardsRoutes(request, response, {

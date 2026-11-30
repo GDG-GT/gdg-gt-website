@@ -1,3 +1,4 @@
+import GeorgiaTechSsoOption from "./auth/GeorgiaTechSsoOption";
 import { normalizeProfileLink } from "../../shared/profile-links.mjs";
 import ScrollableTable from "@/ui/ScrollableTable";
 import { useState, useEffect, useRef, type FormEvent } from "react";
@@ -338,6 +339,7 @@ function ProfileEditor() {
         <div>
           <h1>My profile</h1>
           <p>Your chapter identity, account security, and recent activity.</p>
+          <GeorgiaTechSsoOption link available={true} />
         </div>
         <Badge>{currentAdmin?.role.replace(/_/g, " ")}</Badge>
       </header>

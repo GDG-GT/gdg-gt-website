@@ -2,8 +2,7 @@
 
 Latest owner decision, 2026-11-08: do not add Google sign-in. The Google GDG
 community chapter at gdg.community.dev and GT Engage are separate content/event
-integration targets now under investigation. GT SSO remains pending institutional
-registration. See .docs/planning/GDG_ENGAGE_INTEGRATION_RESEARCH.md for verified options.
+integration targets now under investigation. GT production OIDC is active for members. The owner authorized extending the same verified provider to workspace accounts and Forms on 2026-11-30, preserving existing permissions and form access restrictions. See .docs/planning/GDG_ENGAGE_INTEGRATION_RESEARCH.md for verified options.
 
 ## Register
 
@@ -29,7 +28,7 @@ Deployment decision (Tejas, 2026-11-07): use the owner's chosen hosting and own
 domain. Do not require Georgia Tech institutional hosting. Resend is the email
 provider. Production was subsequently authorized and deployed to gdggt.dev;
 server credentials are held in private runtime configuration. Browser push uses
-Web Push/VAPID separately. GT SSO awaits institutional/provider activation,
+Web Push/VAPID separately. GT member SSO is active; workspace and Forms SSO is being completed,
 Google sign-in is excluded, and GDG community/GT Engage integration remains research.
 
 Create the public identity and operating system for Google Developer Group on Campus at Georgia Institute of Technology. The site must make the chapter feel credible, energetic, technical, and specific to Georgia Tech while giving the chapter a secure way to run its work without direct database administration.

@@ -46,7 +46,9 @@ export async function uploadRoutes(
     const record = checked(
       await db
         .from("form_uploads")
-        .select("id,private_object_key,original_filename,field_id,version_id,detected_mime")
+        .select(
+          "id,private_object_key,original_filename,field_id,version_id,detected_mime",
+        )
         .eq("id", fileId)
         .eq("form_id", formId)
         .eq("response_id", responseId)
@@ -89,11 +91,11 @@ export async function uploadRoutes(
       const open = !!protectedMatch[4],
         view = open || url.searchParams.get("view") === "true",
         signed = await (view ? storage.documentUrl : storage.downloadUrl)(
-        "form-uploads",
-        record.private_object_key,
-        record.original_filename,
-        record.detected_mime,
-      );
+          "form-uploads",
+          record.private_object_key,
+          record.original_filename,
+          record.detected_mime,
+        );
       await store.audit({
         actorId: session.user.id,
         action: "forms.file_downloaded",
@@ -171,7 +173,7 @@ export async function uploadRoutes(
     await db
       .from("forms")
       .select(
-        "id,published_version_id,state,access_mode,team_id,opens_at,closes_at",
+        "id,published_version_id,state,access_mode,team_id,opens_at,closes_at,settings",
       )
       .eq("slug", formSlug)
       .maybeSingle(),
@@ -204,7 +206,7 @@ export async function uploadRoutes(
     const access = checked(
       await db
         .from("form_access_tokens")
-        .select("id,used_count,use_limit")
+        .select("id,used_count,use_limit,campus_subject_hash,campus_version_id")
         .eq("form_id", form.id)
         .eq("token_type", form.access_mode)
         .eq("token_hash", tokenHash(body.accessToken))
@@ -212,7 +214,13 @@ export async function uploadRoutes(
         .gt("expires_at", new Date().toISOString())
         .maybeSingle(),
     );
-    if (!access || access.used_count >= access.use_limit)
+    if (
+      !access ||
+      access.used_count >= access.use_limit ||
+      (access.campus_subject_hash &&
+        access.campus_version_id !== form.published_version_id) ||
+      (form.settings?.verification === "campus" && !access.campus_subject_hash)
+    )
       throw new ApiError(
         403,
         "ACCESS_REQUIRED",

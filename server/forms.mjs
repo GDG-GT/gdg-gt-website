@@ -1,3 +1,4 @@
+import { providerConfig } from "./lib/gt-sso.mjs";
 import { z } from "zod";
 import {
   formDraftDefinitionSchema,
@@ -34,11 +35,16 @@ const draftSchema = z
   })
   .strict();
 const answer = z.union([
-  z.object({
-    kind: z.literal("choice_other"),
-    selected: z.union([z.string().max(300), z.array(z.string().max(300)).max(100)]),
-    other: z.string().max(300),
-  }).strict(),
+  z
+    .object({
+      kind: z.literal("choice_other"),
+      selected: z.union([
+        z.string().max(300),
+        z.array(z.string().max(300)).max(100),
+      ]),
+      other: z.string().max(300),
+    })
+    .strict(),
   z.string().max(20000),
   z.array(z.string().max(300)).max(100),
   z.record(
@@ -318,7 +324,7 @@ export async function formRoutes(
           const current = checked(
             await db
               .from("form_access_tokens")
-              .select("id")
+              .select("id,campus_subject_hash,campus_version_id")
               .eq("id", existing.access_token_id)
               .eq("form_id", form.id)
               .eq("token_type", form.access_mode)
@@ -327,7 +333,12 @@ export async function formRoutes(
               .gt("expires_at", new Date().toISOString())
               .maybeSingle(),
           );
-          if (!current)
+          if (
+            !current ||
+            (form.settings?.verification === "campus" &&
+              (!current.campus_subject_hash ||
+                current.campus_version_id !== form.published_version_id))
+          )
             throw new ApiError(
               403,
               "ACCESS_REQUIRED",
@@ -493,7 +504,10 @@ export async function formRoutes(
           "ACCESS_REQUIRED",
           "This form requires chapter access.",
         );
-    } else if (form.access_mode !== "public" && !editResponse) {
+    } else if (
+      (form.access_mode !== "public" && !editResponse) ||
+      (validToken(rawAccess) && form.access_mode === "public")
+    ) {
       if (!validToken(rawAccess))
         throw new ApiError(
           403,
@@ -503,15 +517,27 @@ export async function formRoutes(
       access = checked(
         await db
           .from("form_access_tokens")
-          .select("id,email_hash,used_count,use_limit,intended_email_encrypted")
+          .select(
+            "id,email_hash,used_count,use_limit,intended_email_encrypted,campus_subject_hash,campus_version_id",
+          )
           .eq("form_id", form.id)
-          .eq("token_type", form.access_mode)
+          .eq(
+            "token_type",
+            form.access_mode === "public" ? "verified" : form.access_mode,
+          )
           .eq("token_hash", tokenHash(rawAccess))
           .is("revoked_at", null)
           .gt("expires_at", new Date().toISOString())
           .maybeSingle(),
       );
-      if (!access || access.used_count >= access.use_limit)
+      if (
+        !access ||
+        access.used_count >= access.use_limit ||
+        (access.campus_subject_hash &&
+          access.campus_version_id !== form.published_version_id) ||
+        (form.settings?.verification === "campus" &&
+          !access.campus_subject_hash)
+      )
         throw new ApiError(
           403,
           "ACCESS_REQUIRED",
@@ -526,30 +552,44 @@ export async function formRoutes(
         .single(),
     );
     const definition = parse(formDefinitionSchema, published.definition);
+    const campus = access?.campus_subject_hash
+      ? decryptPayload(access.intended_email_encrypted, config.encryptionSecret)
+      : null;
+    if (form.settings?.verification === "campus" && !editResponse && !campus)
+      throw new ApiError(
+        403,
+        "ACCESS_REQUIRED",
+        "Sign in with Georgia Tech to open this form.",
+      );
     const email =
       editResponse?.respondent_email ||
-      (session
-        ? session.user.email
-        : ["verified", "invited"].includes(form.access_mode) &&
-            access?.intended_email_encrypted
-          ? decryptPayload(
-              access.intended_email_encrypted,
-              config.encryptionSecret,
-            ).email
-          : undefined);
+      (campus
+        ? campus.email
+        : session
+          ? session.user.email
+          : ["verified", "invited"].includes(form.access_mode) &&
+              access?.intended_email_encrypted
+            ? decryptPayload(
+                access.intended_email_encrypted,
+                config.encryptionSecret,
+              ).email
+            : undefined);
     const respondentContext = {
       ...(email ? { email } : {}),
+      ...(campus?.name ? { name: campus.name } : {}),
       ...(editResponse?.respondent_name
         ? { name: editResponse.respondent_name, locked: true }
         : {}),
       source:
         editResponse?.respondent_source ||
-        (session
-          ? "account"
-          : ["verified", "invited"].includes(form.access_mode) &&
-              access?.intended_email_encrypted
-            ? "email_verified"
-            : "self_reported"),
+        (campus
+          ? "campus"
+          : session
+            ? "account"
+            : ["verified", "invited"].includes(form.access_mode) &&
+                access?.intended_email_encrypted
+              ? "email_verified"
+              : "self_reported"),
     };
     let copyAvailable = false;
     try {
@@ -663,6 +703,9 @@ export async function formRoutes(
             versionId: published.id,
             version: published.version,
             respondentContext,
+            ssoAvailable:
+              !!providerConfig(process.env) &&
+              ["public", "verified"].includes(form.access_mode),
             copyAvailable,
           },
         },
@@ -936,9 +979,14 @@ export async function formRoutes(
           keyHash: tokenHash(key),
           requestHash: hash,
           accessHash: rawAccess ? tokenHash(rawAccess) : null,
-          identityHash: session
-            ? riskHash("form-identity:" + session.user.id, config.riskSecret)
-            : access?.email_hash || null,
+          identityHash: campus
+            ? riskHash(
+                "form-campus:" + access.campus_subject_hash,
+                config.riskSecret,
+              )
+            : session
+              ? riskHash("form-identity:" + session.user.id, config.riskSecret)
+              : access?.email_hash || null,
           actor: session?.user.id || null,
           editHash: edit ? tokenHash(edit) : null,
           editSecret: edit

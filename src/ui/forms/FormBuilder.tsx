@@ -950,14 +950,24 @@ function FormBuilderContent() {
             <div className="gt-form">
               <Field label="Access mode">
                 <select
-                  value={form.settings.access}
+                  value={
+                    form.settings.verification === "campus"
+                      ? "campus"
+                      : form.settings.access
+                  }
                   onChange={(event) =>
                     update({
                       ...form,
                       settings: {
                         ...form.settings,
-                        access: event.target
-                          .value as PreviewForm["settings"]["access"],
+                        access: (event.target.value === "campus"
+                          ? "verified"
+                          : event.target
+                              .value) as PreviewForm["settings"]["access"],
+                        verification:
+                          event.target.value === "campus"
+                            ? "campus"
+                            : undefined,
                       },
                     })
                   }
@@ -965,6 +975,7 @@ function FormBuilderContent() {
                   {[
                     ["public", "Public · name and email required"],
                     ["verified", "Verified email"],
+                    ["campus", "Georgia Tech sign-in"],
                     ["unlisted", "Unlisted link"],
                     ["invited", "Invitation only"],
                     ["internal", "Chapter members"],
@@ -973,9 +984,6 @@ function FormBuilderContent() {
                       {label}
                     </option>
                   ))}
-                  <option value="georgia-tech-sso-planned" disabled>
-                    Georgia Tech SSO · Coming soon
-                  </option>
                 </select>
               </Field>
               {form.settings.access !== "public" && (
@@ -986,9 +994,9 @@ function FormBuilderContent() {
                 </p>
               )}
               <p className="gt-helper">
-                Every respondent must enter a name and email. Entered details
-                are unverified unless an existing access method verifies them.
-                Georgia Tech SSO is planned but not connected yet.
+                Georgia Tech sign-in verifies the campus email. Public forms
+                also offer optional verification. Other access modes keep their
+                invitation, link or chapter-account requirements.
               </p>
               <Field
                 label="Form theme"

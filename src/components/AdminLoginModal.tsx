@@ -153,7 +153,7 @@ const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
                     </div>
                 </form>
                 <div className="border-t pt-4">
-                    <GeorgiaTechSsoOption />
+                    <GeorgiaTechSsoOption disabled={isLoading} />
                 </div>
             </DialogContent>
         </Dialog>

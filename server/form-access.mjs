@@ -80,11 +80,11 @@ export async function formAccessRoutes(
         const form = checked(
           await db
             .from("forms")
-            .select("id")
+            .select("id,settings")
             .eq("slug", formSlug)
             .maybeSingle(),
         );
-        if (form) {
+        if (form && form.settings?.verification !== "campus") {
           const value = prepare(body.email, form.id);
           checked(
             await db.rpc("request_form_verification", {

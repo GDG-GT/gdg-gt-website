@@ -1,3 +1,4 @@
+import GeorgiaTechSsoOption from "../auth/GeorgiaTechSsoOption";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import { useAdmin } from "@/contexts/AdminContext";
@@ -14,7 +15,11 @@ export default function ScannerEntry() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState(() =>
+    new URLSearchParams(window.location.search).get("signin") === "failed"
+      ? "Georgia Tech sign-in could not open this account. Use your existing chapter account, or sign in with your password and connect Georgia Tech from My profile."
+      : "",
+  );
   const controller = useRef<AbortController>();
   const emailField = useRef<HTMLInputElement>(null);
   const live = useRef(true);
@@ -163,6 +168,12 @@ export default function ScannerEntry() {
                   ? "Continue"
                   : "Sign in"}
             </Button>
+            {stage === "login" && (
+              <GeorgiaTechSsoOption
+                returnTo="/admin/scanner"
+                disabled={busy || isLoading}
+              />
+            )}
             {stage === "login" && (
               <Button
                 type="button"

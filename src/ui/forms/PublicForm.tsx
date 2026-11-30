@@ -61,6 +61,7 @@ type RespondentForm = FormDefinition & {
     locked?: boolean;
   };
   copyAvailable?: boolean;
+  ssoAvailable?: boolean;
 };
 
 export default function PublicForm() {
@@ -196,7 +197,24 @@ function RespondentFormRuntime({
     [blocked, setBlocked] = useState(false),
     [writeConflict, setWriteConflict] = useState(false),
     [savedLink, setSavedLink] = useState(""),
-    [accessRequired, setAccessRequired] = useState(false);
+    [accessRequired, setAccessRequired] = useState(false),
+    [ssoRedirecting, setSsoRedirecting] = useState(false),
+    [accessMethod, setAccessMethod] = useState("link");
+  useEffect(() => {
+    if (!accessRequired) return;
+    let live = true;
+    void api<{ method: string }>(
+      "/sso/options?form=" + encodeURIComponent(slug || ""),
+      {},
+    )
+      .then((r) => {
+        if (live) setAccessMethod(r.method);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [accessRequired, slug]);
   const [tokens, setTokens] = useState(() => {
     const values = new URLSearchParams(
       (initialFragment ?? window.location.hash).slice(1),
@@ -329,7 +347,8 @@ function RespondentFormRuntime({
     focusTarget.current = { kind: "identity", id: Object.keys(errors)[0] };
   };
   useDraftGuard(
-    !submitted &&
+    !ssoRedirecting &&
+      !submitted &&
       !stopped &&
       !blocked &&
       JSON.stringify({ answers, respondent, copyRequested }) !==
@@ -493,73 +512,81 @@ function RespondentFormRuntime({
     return (
       <div className="gt-public-form-page">
         <section className="gt-public-form-sheet gt-form">
-          <h1>This form requires private access</h1>
+          <h1>
+            {accessMethod === "campus"
+              ? "Sign in with Georgia Tech"
+              : "This form requires private access"}
+          </h1>
           <p>
-            Open the chapter’s access link, or sign in if it is an internal
-            form. If email verification is enabled, you can request a private
-            link below.
+            {accessMethod === "campus"
+              ? "Use your Georgia Tech account to verify your identity and open this form."
+              : accessMethod === "workspace"
+                ? "This form requires your authorized chapter account."
+                : "Open your invitation or access link. For forms that verify email, request a link below."}
           </p>
-          <form
-            className="gt-form"
-            onSubmit={async (event) => {
-              event.preventDefault();
-              if (operation.current) return;
-              const values = new FormData(event.currentTarget);
-              setPending(true);
-              operation.current = true;
-              setError("");
-              const controller = new AbortController();
-              mutation.current = controller;
-              try {
-                const result = await api<{ message: string }>(
-                  `/forms/${slug}/verify`,
-                  {
-                    method: "POST",
-                    body: {
-                      email: String(values.get("email") || ""),
-                      website: String(values.get("website") || ""),
+          {!["campus", "workspace"].includes(accessMethod) && (
+            <form
+              className="gt-form"
+              onSubmit={async (event) => {
+                event.preventDefault();
+                if (operation.current) return;
+                const values = new FormData(event.currentTarget);
+                setPending(true);
+                operation.current = true;
+                setError("");
+                const controller = new AbortController();
+                mutation.current = controller;
+                try {
+                  const result = await api<{ message: string }>(
+                    `/forms/${slug}/verify`,
+                    {
+                      method: "POST",
+                      body: {
+                        email: String(values.get("email") || ""),
+                        website: String(values.get("website") || ""),
+                      },
+                      signal: controller.signal,
                     },
-                    signal: controller.signal,
-                  },
-                );
-                if (controller.signal.aborted) return;
-                focusTarget.current = { kind: "status" };
-                setFeedback(result.message);
-              } catch (e) {
-                if (controller.signal.aborted) return;
-                focusTarget.current = { kind: "error" };
-                setError((e as Error).message);
-              } finally {
-                operation.current = false;
-                if (!controller.signal.aborted) setPending(false);
-              }
-            }}
-          >
-            <Field label="Email address" required>
-              <input
-                name="email"
-                type="email"
-                required
-                autoComplete="email"
-                maxLength={254}
-                disabled={pending || !!uncertain}
-              />
-            </Field>
-            <div className="gt-honeypot" aria-hidden="true">
-              <label>
-                Website
+                  );
+                  if (controller.signal.aborted) return;
+                  focusTarget.current = { kind: "status" };
+                  setFeedback(result.message);
+                } catch (e) {
+                  if (controller.signal.aborted) return;
+                  focusTarget.current = { kind: "error" };
+                  setError((e as Error).message);
+                } finally {
+                  operation.current = false;
+                  if (!controller.signal.aborted) setPending(false);
+                }
+              }}
+            >
+              <Field label="Email address" required>
                 <input
-                  name="website"
-                  tabIndex={-1}
-                  autoComplete="off"
+                  name="email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  maxLength={254}
                   disabled={pending || !!uncertain}
                 />
-              </label>
-            </div>
-            <Button disabled={pending || !!uncertain}>
-              Request verification link
-            </Button>
-          </form>
+              </Field>
+              <div className="gt-honeypot" aria-hidden="true">
+                <label>
+                  Website
+                  <input
+                    name="website"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    disabled={pending || !!uncertain}
+                  />
+                </label>
+              </div>
+              <Button disabled={pending || !!uncertain}>
+                Request verification link
+              </Button>
+            </form>
+          )}
           {error && (
             <p
               className="gt-form-error"
@@ -577,7 +604,20 @@ function RespondentFormRuntime({
               {feedback}
             </p>
           )}
-          <GeorgiaTechSsoOption purpose="form" />
+          {new URLSearchParams(
+            (initialFragment ?? window.location.hash).slice(1),
+          ).has("sso_error") && (
+            <p role="alert" className="gt-form-error">
+              Georgia Tech sign-in could not open this form. Try again or
+              contact the chapter.
+            </p>
+          )}
+          <GeorgiaTechSsoOption
+            purpose="form"
+            slug={slug}
+            disabled={pending || !!uncertain}
+            onRedirecting={setSsoRedirecting}
+          />
           <Link to="/contact">Contact the chapter</Link>
         </section>
       </div>
@@ -992,7 +1032,9 @@ function RespondentFormRuntime({
                 GDG on Campus · Georgia Tech
               </span>
               <h1>{definition.title}</h1>
-              <p><LinkedText text={definition.description} /></p>
+              <p>
+                <LinkedText text={definition.description} />
+              </p>
               <div className="gt-form-progress-label">
                 <span>
                   {review
@@ -1101,6 +1143,15 @@ function RespondentFormRuntime({
                     )}
                     .
                   </p>
+                  {!form.respondentContext?.email && !preview && (
+                    <GeorgiaTechSsoOption
+                      available={form.ssoAvailable === true}
+                      purpose="form"
+                      slug={slug}
+                      disabled={pending || !!uncertain || uploading.length > 0}
+                      onRedirecting={setSsoRedirecting}
+                    />
+                  )}
                   <Field label="Your name *">
                     <input
                       id="respondent-name"
@@ -1183,11 +1234,13 @@ function RespondentFormRuntime({
                       <div key={field.id}>
                         <strong>{field.label}</strong>
                         <p style={{ whiteSpace: "pre-wrap" }}>
-                          <LinkedText text={reviewAnswer(
-                            answers[field.id],
-                            field.type,
-                            fileNames,
-                          )} />
+                          <LinkedText
+                            text={reviewAnswer(
+                              answers[field.id],
+                              field.type,
+                              fileNames,
+                            )}
+                          />
                         </p>
                       </div>
                     ))}

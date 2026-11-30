@@ -21,6 +21,7 @@ export function respondentLabel(source) {
       self_reported: "Entered details · unverified",
       email_verified: "Email access link",
       account: "Chapter account",
+      campus: "Georgia Tech verified",
       redacted: "Identity removed",
     }[source] || "Historical identity unavailable"
   );

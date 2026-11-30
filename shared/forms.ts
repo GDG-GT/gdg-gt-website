@@ -69,6 +69,7 @@ export interface FormSection {
 }
 export interface FormSettings {
   access: "public" | "verified" | "unlisted" | "invited" | "internal";
+  verification?: "campus";
   limit: number;
   resume: boolean;
   editing: boolean;
@@ -1104,6 +1105,7 @@ export const formDraftDefinitionSchema = z
           "invited",
           "internal",
         ]),
+        verification: z.literal("campus").optional(),
         limit: z.number().int().min(0).max(1000000),
         resume: z.boolean(),
         editing: z.boolean(),
@@ -1190,6 +1192,8 @@ export const formDefinitionSchema = formDraftDefinitionSchema.superRefine(
           );
       }
     }
+    if (definition.settings.verification === "campus" && definition.settings.access !== "verified")
+      issues.push("Georgia Tech verification requires verified access mode.");
     if (
       definition.settings.oneResponse &&
       definition.settings.access === "public"
