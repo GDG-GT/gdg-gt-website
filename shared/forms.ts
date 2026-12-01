@@ -53,6 +53,7 @@ export interface FormField {
   dateTo?: string;
   columns?: string[];
   optionIds?: string[];
+  uniqueChoice?: boolean;
   columnIds?: string[];
   pattern?: string;
   maxFiles?: number;
@@ -1027,6 +1028,7 @@ const fieldSchema = z
     options: z.array(bounded(300)).max(100),
     columns: z.array(bounded(300)).max(30).optional(),
     optionIds: z.array(z.string().uuid()).max(100).optional(),
+    uniqueChoice: z.boolean().optional(),
     columnIds: z.array(z.string().uuid()).max(30).optional(),
     min: z.number().finite().optional(),
     max: z.number().finite().optional(),
@@ -1155,6 +1157,8 @@ export const formDefinitionSchema = formDraftDefinitionSchema.superRefine(
     )
       issues.push("Field and section IDs must be unique.");
     for (const field of fields) {
+      if (field.uniqueChoice && (!["radio", "dropdown"].includes(field.type) || !field.required || !field.optionIds || field.options.some(isOtherOption)))
+        issues.push("Exclusive booking requires a required single-choice field with fixed options and stable option IDs.");
       if (
         new Set(field.options).size !== field.options.length ||
         field.options.some((v) => !v.trim())

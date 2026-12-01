@@ -5,6 +5,7 @@ struct NativeHome: View {
   @State private var data: NativeJSON = .null
   @State private var error: String?
   @State private var loading = true
+  @State private var loadGeneration = 0
   var events: [NativeJSON] { data["widgets"]["events"]["data"]["items"].items }
   var body: some View {
     ScrollView {
@@ -100,7 +101,7 @@ struct NativeHome: View {
             Image(systemName: model.unread > 0 ? "bell.badge" : "bell")
           }.accessibilityLabel("Notifications")
         }
-      }.task { await load() }.refreshable { await load() }
+      }.task(id: model.unlocked) { if model.unlocked { await load() } }.refreshable { await load() }
   }
   func quick(_ title: String, _ symbol: String) -> some View {
     VStack(alignment: .leading, spacing: 16) {
@@ -110,14 +111,24 @@ struct NativeHome: View {
       Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22))
   }
   func load() async {
+    loadGeneration += 1
+    let generation = loadGeneration
     loading = true
-    defer { loading = false }
+    error = nil
+    defer { if generation == loadGeneration { loading = false } }
     do {
-      data = try await model.api.request("/admin/dashboard")
+      let dashboard = try await model.api.request("/admin/dashboard")
+      guard generation == loadGeneration, !Task.isCancelled else { return }
+      data = dashboard
       let inbox = try await model.api.request("/admin/notifications?pageSize=1")
+      guard generation == loadGeneration, !Task.isCancelled else { return }
       model.updateBadge(inbox["unreadCount"].int)
       error = nil
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      if generation == loadGeneration && !nativeRequestCancelled(error) && !Task.isCancelled {
+        self.error = error.localizedDescription
+      }
+    }
   }
 }
 struct NativeEventList: View {
@@ -292,7 +303,11 @@ struct NativeEventDetail: View {
       event = try await session.api.request("/admin/events/" + id)["event"]
       error = nil
       await loadAttendees()
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      if !nativeRequestCancelled(error) && !Task.isCancelled {
+        self.error = error.localizedDescription
+      }
+    }
   }
   func loadAttendees() async {
     busy = true
@@ -302,7 +317,11 @@ struct NativeEventDetail: View {
         "/admin/events/" + id + "/attendees?page=\(page)&pageSize=50")
       attendees = r["items"].items
       total = r["total"].int
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      if !nativeRequestCancelled(error) && !Task.isCancelled {
+        self.error = error.localizedDescription
+      }
+    }
   }
   func publish() async {
     busy = true
@@ -315,7 +334,11 @@ struct NativeEventDetail: View {
         body: .object(["revision": event["revision"], "event": .object([:])]), key: attemptKey)
       attemptKey = nil
       await load()
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      if !nativeRequestCancelled(error) && !Task.isCancelled {
+        self.error = error.localizedDescription
+      }
+    }
   }
 }
 struct NativeEventEditor: View {
@@ -398,7 +421,10 @@ struct NativeEventEditor: View {
       key = nil
       saved()
     } catch {
-      self.error = error.localizedDescription
+      self.error =
+        nativeRequestCancelled(error)
+        ? "The request was interrupted. Check the record before trying again."
+        : error.localizedDescription
       if let e = error as? NativeAPIError { fields = e.fields }
       if let error = error as? NativeAPIError, !error.uncertain { key = nil }
     }

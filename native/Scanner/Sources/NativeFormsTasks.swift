@@ -94,7 +94,7 @@ struct NativeFormResponses: View {
       isPresented: Binding(get: { stateAction != nil }, set: { if !$0 { stateAction = nil } })
     ) {
       Button(stateAction == "Closed" ? "Close form" : "Reopen form") {
-        if let state=stateAction{Task { await changeState(state) }}
+        if let state = stateAction { Task { await changeState(state) } }
       }
       Button("Cancel", role: .cancel) { stateAction = nil }
     }
@@ -112,9 +112,13 @@ struct NativeFormResponses: View {
       items = result["items"].items
       total = result["total"].int
       error = nil
-    } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+    } catch {
+      if !Task.isCancelled && !nativeRequestCancelled(error) {
+        self.error = error.localizedDescription
+      }
+    }
   }
-  func changeState(_ state:String) async {
+  func changeState(_ state: String) async {
     loading = true
     defer {
       loading = false
@@ -126,7 +130,11 @@ struct NativeFormResponses: View {
         body: .object(["revision": form["revision"], "state": .string(state)]),
         key: UUID().uuidString)
       await load()
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      if !nativeRequestCancelled(error) && !Task.isCancelled {
+        self.error = error.localizedDescription
+      }
+    }
   }
 }
 struct NativeResponseDetail: View {
@@ -197,7 +205,11 @@ struct NativeResponseDetail: View {
       let authorization = try await session.api.request(
         "/admin/forms/" + form.id + "/responses/" + response.id + "/files/" + id + "?view=true")
       file = NativeFile(url: try await session.api.downloadAuthorized(authorization))
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      if !nativeRequestCancelled(error) && !Task.isCancelled {
+        self.error = error.localizedDescription
+      }
+    }
   }
 }
 struct NativeTaskList: View {
@@ -309,7 +321,11 @@ struct NativeTaskDetail: View {
         "items"
       ].items
       error = nil
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      if !nativeRequestCancelled(error) && !Task.isCancelled {
+        self.error = error.localizedDescription
+      }
+    }
   }
   func changeStatus(_ status: String) async {
     busy = true
@@ -321,7 +337,11 @@ struct NativeTaskDetail: View {
           "action": .string("status"), "revision": record["revision"], "status": .string(status),
         ]), key: UUID().uuidString)
       await load()
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      if !nativeRequestCancelled(error) && !Task.isCancelled {
+        self.error = error.localizedDescription
+      }
+    }
   }
   func sendComment() async {
     busy = true
@@ -335,7 +355,10 @@ struct NativeTaskDetail: View {
       comment = ""
       await load()
     } catch {
-      self.error = error.localizedDescription
+      self.error =
+        nativeRequestCancelled(error)
+        ? "The request was interrupted. Check the record before trying again."
+        : error.localizedDescription
       if let error = error as? NativeAPIError, !error.uncertain { key = nil }
     }
   }
@@ -383,7 +406,10 @@ struct NativeTaskEditor: View {
       key = nil
       saved()
     } catch {
-      self.error = error.localizedDescription
+      self.error =
+        nativeRequestCancelled(error)
+        ? "The request was interrupted. Check the record before trying again."
+        : error.localizedDescription
       if let error = error as? NativeAPIError, !error.uncertain { key = nil }
     }
   }

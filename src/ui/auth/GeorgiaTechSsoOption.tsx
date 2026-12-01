@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/ui/primitives";
 import { api } from "@/lib/api";
 import { NavigationSafetyContext } from "@/contexts/NavigationSafetyContext";
 export default function GeorgiaTechSsoOption({
@@ -81,10 +81,9 @@ export default function GeorgiaTechSsoOption({
     <div className="space-y-2">
       <Button
         type="button"
-        variant="outline"
         disabled={disabled || busy || !available}
         onClick={start}
-        className="h-auto min-h-11 w-full whitespace-normal py-3"
+        className="gt-sso-button"
       >
         {busy
           ? "Opening Georgia Tech sign-in…"

@@ -6,6 +6,8 @@ test('GT-only form offers campus sign-in and no email fallback',async({page})=>{
  await page.goto('/forms/campus-fixture');
  await expect(page.getByRole('heading',{name:'Sign in with Georgia Tech'})).toBeVisible();
  await expect(page.getByRole('button',{name:'Request verification link'})).toHaveCount(0);
+ const bounds=await page.locator('.gt-form-access').boundingBox();expect(bounds?.width).toBeLessThanOrEqual(480);
+ await page.screenshot({path:test.info().outputPath('campus-sign-in.png'),fullPage:true});
  await page.getByRole('button',{name:'Verify with Georgia Tech'}).click();
  await expect(page.getByRole('alert')).toContainText('Sign-in could not start. Try again.');
  await expect(page.getByRole('button',{name:'Verify with Georgia Tech'})).toBeEnabled();

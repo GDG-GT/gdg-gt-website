@@ -93,7 +93,11 @@ struct NativeNewsletterList: View {
       items = r["items"].items
       total = r["total"].int
       error = nil
-    } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+    } catch {
+      if !Task.isCancelled && !nativeRequestCancelled(error) {
+        self.error = error.localizedDescription
+      }
+    }
   }
 }
 struct NativeNewsletterDetail: View {
@@ -102,8 +106,8 @@ struct NativeNewsletterDetail: View {
   let id: String
   @State private var record: NativeJSON = .null
   @State private var error: String?
-  @State private var notice:String?
-  @State private var notifyKey:String?
+  @State private var notice: String?
+  @State private var notifyKey: String?
   @State private var edit = false
   @State private var send = false
   @State private var action: String?
@@ -111,7 +115,7 @@ struct NativeNewsletterDetail: View {
   var body: some View {
     List {
       if let error { NativeErrorView(error: error, retry: { Task { await load() } }) }
-      if let notice{Text(notice).foregroundStyle(.primary)}
+      if let notice { Text(notice).foregroundStyle(.primary) }
       if !record.id.isEmpty {
         if kind == "subscribers" {
           Section {
@@ -139,8 +143,18 @@ struct NativeNewsletterDetail: View {
             Section { Button("Review and send", systemImage: "paperplane") { send = true } }
           }
         }
-        if kind=="subscribers" && record["deletedAt"].string.isEmpty && record["suppressedAt"].string.isEmpty && ((record["state"].string=="pending" && record["actions"].items.contains(.string("create"))) || (record["state"].string=="active" && record["actions"].items.contains(.string("send_email")))) {
-          Section{Button(record["state"].string=="pending" ? "Resend invitation":"Resend welcome email"){Task{await notify()}}.disabled(busy)}
+        if kind == "subscribers" && record["deletedAt"].string.isEmpty
+          && record["suppressedAt"].string.isEmpty
+          && ((record["state"].string == "pending"
+            && record["actions"].items.contains(.string("create")))
+            || (record["state"].string == "active"
+              && record["actions"].items.contains(.string("send_email"))))
+        {
+          Section {
+            Button(
+              record["state"].string == "pending" ? "Resend invitation" : "Resend welcome email"
+            ) { Task { await notify() } }.disabled(busy)
+          }
         }
         if record["actions"].items.contains(.string("delete")) {
           Section {
@@ -153,57 +167,84 @@ struct NativeNewsletterDetail: View {
       } else if error == nil {
         ProgressView("Loading…")
       }
-    }.alert("Email queued",isPresented:Binding(get:{notice != nil},set:{if !$0{notice=nil}})){Button("OK"){notice=nil}}message:{Text(notice ?? "")}
+    }.alert(
+      "Email queued", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })
+    ) {
+      Button("OK") { notice = nil }
+    } message: {
+      Text(notice ?? "")
+    }
     .navigationTitle(
       kind == "subscribers" ? "Subscriber" : kind == "campaigns" ? "Campaign" : "Template"
     ).navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        if record["actions"].items.contains(.string("update"))
-          && (kind != "campaigns" || record["status"].string == "draft")
-        {
-          ToolbarItem(placement: .topBarTrailing) { Button("Edit") { edit = true }.disabled(busy) }
+    .toolbar {
+      if record["actions"].items.contains(.string("update"))
+        && (kind != "campaigns" || record["status"].string == "draft")
+      {
+        ToolbarItem(placement: .topBarTrailing) { Button("Edit") { edit = true }.disabled(busy) }
+      }
+    }
+    .task { await load() }.refreshable { await load() }
+    .sheet(isPresented: $edit) {
+      NavigationStack {
+        NativeNewsletterEditor(kind: kind, record: record, capabilities: .null) {
+          edit = false
+          Task { await load() }
         }
-      }
-      .task { await load() }.refreshable { await load() }
-      .sheet(isPresented: $edit) {
-        NavigationStack {
-          NativeNewsletterEditor(kind: kind, record: record, capabilities: .null) {
-            edit = false
-            Task { await load() }
-          }
-        }.environmentObject(session)
-      }
-      .sheet(isPresented: $send) {
-        NavigationStack {
-          NativeNewsletterSend(record: record) {
-            send = false
-            Task { await load() }
-          }
-        }.environmentObject(session)
-      }
-      .confirmationDialog(
-        "Confirm this change",
-        isPresented: Binding(get: { action != nil }, set: { if !$0 { action = nil } }),
-        titleVisibility: .visible
-      ) {
-        Button(action == "archive" ? "Archive" : "Unsubscribe", role: .destructive) {
-          if let operation=action{Task { await change(operation) }}
+      }.environmentObject(session)
+    }
+    .sheet(isPresented: $send) {
+      NavigationStack {
+        NativeNewsletterSend(record: record) {
+          send = false
+          Task { await load() }
         }
-        Button("Cancel", role: .cancel) { action = nil }
+      }.environmentObject(session)
+    }
+    .confirmationDialog(
+      "Confirm this change",
+      isPresented: Binding(get: { action != nil }, set: { if !$0 { action = nil } }),
+      titleVisibility: .visible
+    ) {
+      Button(action == "archive" ? "Archive" : "Unsubscribe", role: .destructive) {
+        if let operation = action { Task { await change(operation) } }
       }
+      Button("Cancel", role: .cancel) { action = nil }
+    }
   }
-  func notify()async {
-    busy=true;defer{busy=false};error=nil;notice=nil
-    if notifyKey==nil{notifyKey=UUID().uuidString}
-    do{let r=try await session.api.request("/admin/newsletter/subscribers/"+id+"/notify",method:"POST",body:.object([:]),key:notifyKey);notifyKey=nil;notice=r["purpose"].string=="welcome" ? "Welcome email queued.":"Newsletter invitation queued.";await load()}catch{self.error=error.localizedDescription;if let e=error as? NativeAPIError,!e.uncertain{notifyKey=nil}}
+  func notify() async {
+    busy = true
+    defer { busy = false }
+    error = nil
+    notice = nil
+    if notifyKey == nil { notifyKey = UUID().uuidString }
+    do {
+      let r = try await session.api.request(
+        "/admin/newsletter/subscribers/" + id + "/notify", method: "POST", body: .object([:]),
+        key: notifyKey)
+      notifyKey = nil
+      notice =
+        r["purpose"].string == "welcome" ? "Welcome email queued." : "Newsletter invitation queued."
+      await load()
+    } catch {
+      self.error =
+        nativeRequestCancelled(error)
+        ? "The request was interrupted. Check the record before trying again."
+        : error.localizedDescription
+      if let e = error as? NativeAPIError, !e.uncertain { notifyKey = nil }
+    }
   }
   func load() async {
     do {
       record = try await session.api.request("/admin/newsletter/" + kind + "/" + id)["record"]
       error = nil
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      if !nativeRequestCancelled(error) && !Task.isCancelled {
+        self.error = error.localizedDescription
+      }
+    }
   }
-  func change(_ action:String) async {
+  func change(_ action: String) async {
     busy = true
     defer {
       busy = false
@@ -215,7 +256,11 @@ struct NativeNewsletterDetail: View {
         body: .object(["action": .string(action), "revision": record["revision"]]),
         key: UUID().uuidString)
       await load()
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      if !nativeRequestCancelled(error) && !Task.isCancelled {
+        self.error = error.localizedDescription
+      }
+    }
   }
 }
 struct NativeNewsletterEditor: View {
@@ -362,7 +407,10 @@ struct NativeNewsletterEditor: View {
       frozen = nil
       saved()
     } catch {
-      self.error = error.localizedDescription
+      self.error =
+        nativeRequestCancelled(error)
+        ? "The request was interrupted. Check the record before trying again."
+        : error.localizedDescription
       if let e = error as? NativeAPIError, !e.uncertain {
         key = nil
         frozen = nil
@@ -422,7 +470,11 @@ struct NativeNewsletterSend: View {
           review = try await session.api.request(
             "/admin/newsletter/campaigns/" + record.id + "/send-review", method: "POST",
             body: .object(["revision": record["revision"]]))
-        } catch { self.error = error.localizedDescription }
+        } catch {
+          if !nativeRequestCancelled(error) && !Task.isCancelled {
+            self.error = error.localizedDescription
+          }
+        }
       }
       .confirmationDialog(
         "Send this campaign to \(review["count"].int) subscribers now?", isPresented: $confirm,
@@ -463,7 +515,10 @@ struct NativeNewsletterSend: View {
       pendingAction = nil
       if action == "send" { saved() } else { notice = "Test email queued to your account." }
     } catch {
-      self.error = error.localizedDescription
+      self.error =
+        nativeRequestCancelled(error)
+        ? "The request was interrupted. Check the record before trying again."
+        : error.localizedDescription
       if let e = error as? NativeAPIError, !e.uncertain {
         key = nil
         pendingAction = nil
@@ -537,6 +592,10 @@ struct NativeNewsletterAudience: View {
       items = r["items"].items
       total = r["total"].int
       error = nil
-    } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+    } catch {
+      if !Task.isCancelled && !nativeRequestCancelled(error) {
+        self.error = error.localizedDescription
+      }
+    }
   }
 }

@@ -13,6 +13,7 @@ enum NativeSheet: String, Identifiable {
   @Published var unlocked = false
   @Published var hasRememberedAccount = OfficerKeychain.available
   @Published var signingIn = false
+  @Published var campusSigningIn = false
   @Published var signInNotice: String?
   @Published var user: NativeJSON = .null
   @Published var routes: Set<String> = []
@@ -64,7 +65,11 @@ enum NativeSheet: String, Identifiable {
     signingIn = true
     signInNotice = nil
     let g = generation
-    defer { signingIn = false }
+    campusSigningIn = credentials.campus == true
+    defer {
+      signingIn = false
+      campusSigningIn = false
+    }
     do {
       if remember {
         let context = LAContext()
@@ -78,10 +83,21 @@ enum NativeSheet: String, Identifiable {
       guard g == generation else { return }
       _ = try await signInClient.authenticate(credentials, store: cookieStore, restore: false)
       guard g == generation else { return }
-      if remember { try OfficerKeychain.save(credentials) } else { OfficerKeychain.remove() }
-      hasRememberedAccount = OfficerKeychain.available
       try await openWorkspace()
-    } catch { if g == generation { signInNotice = error.localizedDescription } }
+      if remember {
+        let saved = OfficerCredentials(
+          code: credentials.code, email: user["email"].string, password: credentials.password,
+          campus: credentials.campus)
+        try OfficerKeychain.save(saved)
+      } else {
+        OfficerKeychain.remove()
+      }
+      hasRememberedAccount = OfficerKeychain.available
+    } catch {
+      if g == generation && !nativeRequestCancelled(error) {
+        signInNotice = error.localizedDescription
+      }
+    }
     authenticationContext = nil
   }
   func unlock() async {
@@ -95,10 +111,16 @@ enum NativeSheet: String, Identifiable {
       authenticationContext = context
       let credentials = try await Task.detached { try OfficerKeychain.read(context: context) }.value
       guard g == generation else { return }
+      campusSigningIn = credentials.campus == true
+      defer { campusSigningIn = false }
       _ = try await signInClient.authenticate(credentials, store: cookieStore, restore: true)
       guard g == generation else { return }
       try await openWorkspace()
-    } catch { if g == generation { signInNotice = error.localizedDescription } }
+    } catch {
+      if g == generation && !nativeRequestCancelled(error) {
+        signInNotice = error.localizedDescription
+      }
+    }
     authenticationContext = nil
   }
   private func openWorkspace() async throws {
@@ -119,6 +141,11 @@ enum NativeSheet: String, Identifiable {
     Task { await syncNotifications() }
   }
   func lock() {
+    if campusSigningIn {
+      checkin.pause()
+      unlocked = false
+      return
+    }
     generation += 1
     authenticationContext?.invalidate()
     authenticationContext = nil
@@ -127,6 +154,8 @@ enum NativeSheet: String, Identifiable {
     unlocked = false
   }
   func forgetLocally() {
+    CampusAuthentication.shared.cancel()
+    campusSigningIn = false
     lock()
     OfficerKeychain.remove()
     hasRememberedAccount = false

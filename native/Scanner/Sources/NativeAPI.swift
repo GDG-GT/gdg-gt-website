@@ -75,6 +75,10 @@ indirect enum NativeJSON: Codable, Equatable, Sendable {
     }
   }
 }
+func nativeRequestCancelled(_ error: Error) -> Bool {
+  error is CancellationError || (error as? URLError)?.code == .cancelled
+}
+
 struct NativeAPIError: LocalizedError {
   let status: Int
   let code: String
@@ -152,7 +156,11 @@ struct NativeAPIError: LocalizedError {
     let task = Task { try await transport.data(for: req) }
     tasks[id] = task
     defer { tasks.removeValue(forKey: id) }
-    let (data, response) = try await task.value
+    let (data, response) = try await withTaskCancellationHandler {
+      try await task.value
+    } onCancel: {
+      task.cancel()
+    }
     guard generation == epoch, !Task.isCancelled else { throw CancellationError() }
     guard let http = response as? HTTPURLResponse, ScannerPolicy.trusted(http.url),
       data.count <= 8 * 1024 * 1024

@@ -75,6 +75,19 @@ struct NativeSignInScreen: View {
               field("Chapter access code") {
                 SecureField("Access code", text: $code).textContentType(.none)
               }
+              Button {
+                let accessCode = code
+                code = ""
+                Task {
+                  await model.signIn(
+                    OfficerCredentials(code: accessCode, email: "", password: "", campus: true),
+                    remember: remember && model.biometryAvailable)
+                }
+              } label: {
+                Text(model.campusSigningIn ? "Opening Georgia Tech…" : "Sign in with Georgia Tech")
+                  .frame(maxWidth: .infinity, minHeight: 42)
+              }.buttonStyle(.borderedProminent).disabled(model.signingIn || code.isEmpty)
+              Text("Or use your chapter password").font(.caption).foregroundStyle(.secondary)
               field("Email") {
                 TextField("you@gatech.edu", text: $email).textContentType(.username).keyboardType(
                   .emailAddress

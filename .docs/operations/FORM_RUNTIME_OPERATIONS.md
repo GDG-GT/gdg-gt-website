@@ -56,3 +56,9 @@ and complete PRD acceptance remain open.
 
 These are local functional/keyboard checks, not manual screen-reader, all-browser,
 hosted scanner/storage, load, institutional or launch certification.
+
+## Exclusive booking options
+
+In a required Dropdown or Single choice question, enable **Book each option once**. Each option needs a stable option ID and represents one slot (include the date and timezone in its question/description). Publishing an existing answered question as exclusive is rejected; add a fresh booking question. A draft or selected radio button does not reserve a time. Final submission atomically reserves it; simultaneous submissions have exactly one winner. The browser shows booked choices, refreshes availability while visible and on focus, and keeps other answers when a submission loses the race. Changing a response atomically switches its reservation; failed rescheduling preserves the original slot. Deletion/redaction releases the slot. Restoring a response must reacquire its slot and fails if another response has booked it. Keep booked option IDs when republishing. The availability endpoint reveals only booked option IDs after normal form access checks; it contains no respondent details.
+
+Migration161 enforces unique(form,field,option) in a private RLS table and includes a100-client race test. It is independent of the per-form response limit and verified one-response setting. There is no external calendar sync, tentative checkout hold, or paid Calendly integration. The existing scheduling form uses Friday December4,2026,1:30–6PM Eastern in15-minute slots.

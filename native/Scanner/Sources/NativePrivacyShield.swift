@@ -8,6 +8,12 @@ import UIKit
   private var window: UIWindow?
   private weak var previous: UIWindow?
   func update(model: ScannerModel, active: Bool) {
+    // The system authentication sheet owns presentation while GT sign-in is open.
+    // Root scene shielding still covers the app when it backgrounds.
+    if model.campusSigningIn {
+      hide()
+      return
+    }
     if active && model.unlocked {
       hide()
       return

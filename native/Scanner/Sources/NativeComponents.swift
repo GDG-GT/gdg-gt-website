@@ -116,8 +116,11 @@ func nativeQuery(_ values: [String: String]) -> String {
       total = data["total"].int
       error = nil
     } catch {
-      guard g == generation, !Task.isCancelled else { return }
-      self.error = error.localizedDescription
+      guard g == generation, !Task.isCancelled, !nativeRequestCancelled(error) else { return }
+      self.error =
+        nativeRequestCancelled(error)
+        ? "The request was interrupted. Check the record before trying again."
+        : error.localizedDescription
       if let error = error as? NativeAPIError, [401, 403, 404].contains(error.status) {
         items = []
         total = 0

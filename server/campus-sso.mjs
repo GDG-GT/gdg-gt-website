@@ -9,6 +9,7 @@ import {
 import {
   token,
   tokenHash,
+  equalHashes,
   riskHash,
   validToken,
   readCookie,
@@ -113,6 +114,60 @@ export async function campusSsoRoutes(
     });
   }
   if (!provider) throw unavailable();
+  const challenge = value => Buffer.from(tokenHash(value), "hex").toString("base64url");
+  const saveFlow = async (context, lifetime = 300) => {
+    const raw = token();
+    checked(await db.from("campus_auth_flows").insert({ token_hash: tokenHash(raw), context_encrypted: encryptPayload(context, config.encryptionSecret), expires_at: new Date(Date.now() + lifetime * 1000).toISOString() }));
+    return raw;
+  };
+  const consumeFlow = async raw => {
+    if (!validToken(raw)) throw new ApiError(403, "FORBIDDEN", "Start Georgia Tech sign-in again.");
+    const encrypted = checked(await db.rpc("consume_campus_auth_flow", { p_hash: tokenHash(raw) }));
+    if (!encrypted) throw new ApiError(403, "FORBIDDEN", "This sign-in attempt expired. Start again.");
+    const context = decryptPayload(encrypted, config.encryptionSecret);
+    if (context.origin !== config.origin || context.provider !== provider.provider || !Number.isFinite(context.startedAt) || Date.now() - context.startedAt > 300000)
+      throw new ApiError(403, "FORBIDDEN", "Start Georgia Tech sign-in again.");
+    return context;
+  };
+  const redirectNative = value => {
+    response.statusCode = 303;
+    response.setHeader("Location", "dev.gdggt.scanner://sso?" + new URLSearchParams(value));
+    response.setHeader("Cache-Control", "no-store");
+    response.setHeader("Referrer-Policy", "no-referrer");
+    response.end();
+    return true;
+  };
+  if (url.pathname === "/api/v1/sso/native/start") {
+    allowMethod(request, response, ["POST"]);
+    const input = await jsonBody(request, z.object({ challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).strict(), 1024);
+    const gateHash = await gate(request, store, config);
+    const quota = await store.rateLimit("campus.native", riskHash(request.socket?.remoteAddress || "unknown", config.riskSecret), 10, 900);
+    if (!quota.allowed) throw new ApiError(429, "RATE_LIMITED", "Please wait before trying again.");
+    const ticket = await saveFlow({ purpose: "native_bootstrap", nativeChallenge: input.challenge, gateHash, startedAt: Date.now(), origin: config.origin, provider: provider.provider });
+    return reply({ url: config.origin + "/api/v1/sso/native/authorize?ticket=" + ticket });
+  }
+  if (url.pathname === "/api/v1/sso/native/authorize") {
+    allowMethod(request, response, ["GET"]);
+    const context = await consumeFlow(url.searchParams.get("ticket"));
+    if (context.purpose !== "native_bootstrap") throw new ApiError(403, "FORBIDDEN", "Invalid sign-in request.");
+    context.purpose = "native";
+    context.verifier = token() + token();
+    const raw = await saveFlow(context);
+    appendCookie(response, authCookie(flowCookie(config), raw, { secure: config.secureCookies, maxAge: 300 }));
+    const target = new URL(provider.url + "/auth/v1/authorize");
+    target.search = new URLSearchParams({ provider: provider.provider, redirect_to: config.origin + "/api/v1/sso/callback", scopes: "openid profile email", code_challenge: challenge(context.verifier), code_challenge_method: "s256" }).toString();
+    response.statusCode = 303; response.setHeader("Location", target.href); response.setHeader("Cache-Control", "no-store"); response.setHeader("Referrer-Policy", "no-referrer"); response.end(); return true;
+  }
+  if (url.pathname === "/api/v1/sso/native/exchange") {
+    allowMethod(request, response, ["POST"]);
+    const input = await jsonBody(request, z.object({ code: z.string().refine(validToken), verifier: z.string().regex(/^[A-Za-z0-9_-]{43,128}$/) }).strict(), 1024);
+    const context = await consumeFlow(input.code);
+    if (context.purpose !== "native_handoff" || !equalHashes(tokenHash(challenge(input.verifier)), tokenHash(context.nativeChallenge))) throw new ApiError(403, "FORBIDDEN", "This sign-in could not be verified.");
+    const session = token(), csrf = token();
+    checked(await db.rpc("create_campus_admin_session", { p_subject_hash: tokenHash(context.identity.subject), p_email: context.identity.email, p_token_hash: tokenHash(session), p_csrf_hash: tokenHash(csrf), p_gate_hash: context.gateHash, p_link_actor: null, p_link_session: null, p_request_id: requestId }));
+    appendCookie(response, authCookie(config.sessionCookie, session, { secure: config.secureCookies, maxAge: 7 * 86400 }));
+    return reply({ signedIn: true });
+  }
   if (url.pathname === "/api/v1/sso/start") {
     allowMethod(request, response, ["POST"]);
     const quota = await store.rateLimit(
@@ -306,6 +361,10 @@ export async function campusSsoRoutes(
       ),
       session = token(),
       csrf = token();
+    if (context.purpose === "native") {
+      const handoff = await saveFlow({ purpose: "native_handoff", nativeChallenge: context.nativeChallenge, identity, gateHash: context.gateHash, origin: config.origin, provider: provider.provider, startedAt: Date.now() }, 60);
+      return redirectNative({ code: handoff });
+    }
     if (context.purpose === "workspace") {
       const path = context.returnTo;
       if (
@@ -369,6 +428,7 @@ export async function campusSsoRoutes(
       requestId,
       result: "denied",
     });
+    if (context.purpose === "native") return redirectNative({ error: "denied" });
     if (context.purpose === "form")
       return redirect("/forms/" + context.slug + "#sso_error=denied");
     return redirect("/admin/scanner?signin=failed");

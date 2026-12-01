@@ -102,6 +102,24 @@ try {
     END IF;
   END $$;`,
   );
+  await execute("Booking concurrency fixture", `
+    INSERT INTO public.admin_users(id,email,password_hash,role,is_active)VALUES('a1610000-0000-4000-8000-000000000001','booking-race@example.test','fixture','super_admin',true);
+    INSERT INTO public.forms(id,slug,title,owner_id,draft_definition) VALUES('a1610000-0000-4000-8000-000000000002','booking-race','Booking race','a1610000-0000-4000-8000-000000000001','{}');
+    INSERT INTO public.form_versions(id,form_id,version,definition,schema_hash,published_by)VALUES('a1610000-0000-4000-8000-000000000003','a1610000-0000-4000-8000-000000000002',1,'{"fields":[{"id":"a1610000-0000-4000-8000-000000000010","type":"dropdown","required":true,"uniqueChoice":true,"options":["1:30 PM"],"optionIds":["a1610000-0000-4000-8000-000000000011"]}]}',repeat('a',64),'a1610000-0000-4000-8000-000000000001');
+    CREATE TABLE public.test_booking_outcomes(i integer PRIMARY KEY,result text);
+    CREATE FUNCTION public.test_booking_slot(p_i integer) RETURNS void LANGUAGE plpgsql AS $$ DECLARE r uuid;BEGIN
+      BEGIN
+        INSERT INTO public.form_responses(form_id,version_id,idempotency_key_hash,request_hash)VALUES('a1610000-0000-4000-8000-000000000002','a1610000-0000-4000-8000-000000000003',md5(p_i::text)||md5(p_i::text),repeat('a',64))RETURNING id INTO r;
+        INSERT INTO public.form_answers(response_id,field_id,value)VALUES(r,'a1610000-0000-4000-8000-000000000010','"1:30 PM"');
+        INSERT INTO public.test_booking_outcomes VALUES(p_i,'booked');
+      EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'SLOT_TAKEN' THEN RAISE;END IF;INSERT INTO public.test_booking_outcomes VALUES(p_i,'taken');END;
+    END $$;
+  `);
+  const bookingRace = await dockerCommand(["exec", "-i", database.name, "sh", "-c", 'script=$(mktemp); trap \'rm -f "$script"\' EXIT; cat > "$script"; pgbench -n -U postgres -d postgres -c 100 -j 4 -t 1 -f "$script"'], "SELECT public.test_booking_slot(:client_id);\n");
+  if (bookingRace.code !== 0) throw new Error("Booking race failed: " + bookingRace.stderr);
+  await execute("BOOKING concurrency: 100 clients, exactly one slot reservation", `DO $$ BEGIN
+    IF (SELECT count(*) FROM public.test_booking_outcomes WHERE result='booked')<>1 OR (SELECT count(*) FROM public.test_booking_outcomes WHERE result='taken')<>99 OR (SELECT count(*) FROM public.form_choice_bookings WHERE form_id='a1610000-0000-4000-8000-000000000002')<>1 THEN RAISE EXCEPTION 'Booking race failed';END IF;
+  END $$;`);
   await execute("Native queue fixture", `
     CREATE TABLE public.test_native_queue_fixture(i integer PRIMARY KEY,member_id uuid,credential_hash text);
     INSERT INTO public.admin_users(id,email,password_hash,role,is_active) VALUES('a1550000-0000-4000-8000-000000000001','native-concurrency@example.test','fixture','super_admin',true);

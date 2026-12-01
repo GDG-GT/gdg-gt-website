@@ -159,7 +159,12 @@
     "202611110155_native_fast_checkin.sql",
     "202611110156_newsletter_subscriber_notifications.sql",
     "202611110157_newsletter_reinvitation.sql",
-    "202611120158_contact_followup.sql"
+    "202611120158_contact_followup.sql",
+    "202611300159_campus_sso.sql",
+    "202612010160_push_content.sql",
+    "202612010161_form_bookings.sql",
+    "202612010162_verified_member_aliases.sql",
+    "202612010163_preserve_booked_times.sql"
   ],
   "tests": [
     {
@@ -799,6 +804,26 @@
       "passed": true
     },
     {
+      "name": "202611300159_campus_sso.sql",
+      "passed": true
+    },
+    {
+      "name": "202612010160_push_content.sql",
+      "passed": true
+    },
+    {
+      "name": "202612010161_form_bookings.sql",
+      "passed": true
+    },
+    {
+      "name": "202612010162_verified_member_aliases.sql",
+      "passed": true
+    },
+    {
+      "name": "202612010163_preserve_booked_times.sql",
+      "passed": true
+    },
+    {
       "name": "001_security_foundation.sql",
       "passed": true
     },
@@ -1311,11 +1336,31 @@
       "passed": true
     },
     {
+      "name": "159_campus_sso.sql",
+      "passed": true
+    },
+    {
+      "name": "161_form_bookings.sql",
+      "passed": true
+    },
+    {
+      "name": "162_verified_member_aliases.sql",
+      "passed": true
+    },
+    {
       "name": "EVT concurrency: 100 clients, exactly one last-seat registration",
       "passed": true
     },
     {
       "name": "FORM concurrency: 100 clients, exactly one remaining response",
+      "passed": true
+    },
+    {
+      "name": "Booking concurrency fixture",
+      "passed": true
+    },
+    {
+      "name": "BOOKING concurrency: 100 clients, exactly one slot reservation",
       "passed": true
     },
     {

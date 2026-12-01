@@ -660,6 +660,11 @@ function FormBuilderContent() {
                     />
                   </Field>
                 )}
+                {["radio", "dropdown"].includes(field.type) && (
+                  <Field label="Exclusive booking" hint="Each option can be booked by one response. A slot is confirmed on submission; changing or removing the response releases it.">
+                    <label className="gt-toggle-row">Book each option once<input type="checkbox" checked={!!field.uniqueChoice} onChange={event => updateField({ uniqueChoice: event.target.checked || undefined, ...(event.target.checked ? { required: true } : {}) })} /></label>
+                  </Field>
+                )}
                 {["scale", "rating", "number"].includes(field.type) && (
                   <div className="gt-form-two">
                     <Field label="Minimum">

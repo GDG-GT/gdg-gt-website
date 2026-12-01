@@ -294,3 +294,44 @@ describe("campus sign-in purpose and browser binding", () => {
     },
   );
 });
+
+describe("native GT sign-in handoff", () => {
+  it("requires the chapter gate and binds bootstrap to an app-generated challenge", async () => {
+    const f = setup();
+    await f.run(f.request("native/start", { challenge: "a".repeat(43) }));
+    const inserted = f.query.insert.mock.calls[0][0];
+    const context = decryptPayload(inserted.context_encrypted, config.encryptionSecret);
+    expect(context).toMatchObject({ purpose: "native_bootstrap", nativeChallenge: "a".repeat(43), gateHash: tokenHash(f.g) });
+    expect(JSON.parse(f.response.end.mock.calls[0][0]).data.url).toMatch(/^https:\/\/chapter.example.test\/api\/v1\/sso\/native\/authorize\?ticket=/);
+    f.store.validGate.mockResolvedValue(false);
+    await expect(f.run(f.request("native/start", { challenge: "a".repeat(43) }))).rejects.toMatchObject({ code: "GATE_REQUIRED" });
+  });
+  it("consumes the native handoff only with the original verifier and rechecks account/gate in the session RPC", async () => {
+    const f = setup(), verifier = "v".repeat(64);
+    Object.assign(f.context, { purpose: "native_handoff", nativeChallenge: Buffer.from(tokenHash(verifier), "hex").toString("base64url"), identity: { subject: "fixture-subject", email: "person@gatech.edu" } });
+    await f.run(f.request("native/exchange", { code: f.raw, verifier }));
+    expect(f.db.rpc).toHaveBeenCalledWith("create_campus_admin_session", expect.objectContaining({ p_gate_hash: tokenHash(f.g), p_subject_hash: tokenHash("fixture-subject"), p_link_actor: null }));
+    expect(f.headers["Set-Cookie"].join(";")).toContain("__Host-gdg_session=");
+  });
+  it("rejects a stolen code, expired handoff, wrong-purpose ticket and cross-origin start", async () => {
+    const f = setup();
+    Object.assign(f.context, { purpose: "native_handoff", nativeChallenge: "a".repeat(43), identity: { subject: "fixture", email: "person@gatech.edu" } });
+    await expect(f.run(f.request("native/exchange", { code: f.raw, verifier: "x".repeat(64) }))).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(f.db.rpc).not.toHaveBeenCalledWith("create_campus_admin_session", expect.anything());
+    f.db.rpc.mockResolvedValue({ data: null });
+    await expect(f.run(f.request("native/exchange", { code: f.raw, verifier: "x".repeat(64) }))).rejects.toMatchObject({ code: "FORBIDDEN" });
+    const g = setup();
+    await expect(g.run(g.request("native/authorize?ticket=" + g.raw))).rejects.toMatchObject({ code: "FORBIDDEN" });
+    const request = g.request("native/start", { challenge: "a".repeat(43) }); request.headers.origin = "https://untrusted.test";
+    await expect(g.run(request)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+  it("returns no admin cookie from the browser callback, only a short-lived PKCE-bound native handoff", async () => {
+    const f = setup(); Object.assign(f.context, { purpose: "native", nativeChallenge: "a".repeat(43) });
+    await f.run(f.request("callback?code=fixture"));
+    expect(f.headers.Location).toMatch(/^dev\.gdggt\.scanner:\/\/sso\?code=/);
+    expect(f.db.rpc).not.toHaveBeenCalledWith("create_campus_admin_session", expect.anything());
+    const handoff = f.query.insert.mock.calls[0][0];
+    expect(decryptPayload(handoff.context_encrypted, config.encryptionSecret)).toMatchObject({ purpose: "native_handoff", nativeChallenge: "a".repeat(43) });
+    expect(new Date(handoff.expires_at).getTime() - Date.now()).toBeLessThanOrEqual(60000);
+  });
+});

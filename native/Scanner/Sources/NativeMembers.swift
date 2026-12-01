@@ -216,7 +216,11 @@ struct NativeMemberDetail: View {
         rewards = try await session.api.request("/admin/rewards?member=" + id)
       }
       error = nil
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      if !nativeRequestCancelled(error) && !Task.isCancelled {
+        self.error = error.localizedDescription
+      }
+    }
   }
   func mutate(_ action: String, body: NativeJSON) async {
     busy = true
@@ -228,7 +232,11 @@ struct NativeMemberDetail: View {
       notice = action == "credential-email" ? "Member email queued." : "Credential revoked."
       revoke = nil
       await load()
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      if !nativeRequestCancelled(error) && !Task.isCancelled {
+        self.error = error.localizedDescription
+      }
+    }
   }
   func program(_ cardId: String) async {
     let actor = session.user.id
@@ -304,7 +312,11 @@ struct NativeMemberDetail: View {
         share = NativeFile(
           url: try await session.api.download("/api/v1/admin/rewards/wallet/" + cardId))
       }
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      if !nativeRequestCancelled(error) && !Task.isCancelled {
+        self.error = error.localizedDescription
+      }
+    }
   }
 }
 struct NativeCredentialIssue: View {
@@ -353,7 +365,10 @@ struct NativeCredentialIssue: View {
       key = nil
       saved()
     } catch {
-      self.error = error.localizedDescription
+      self.error =
+        nativeRequestCancelled(error)
+        ? "The request was interrupted. Check the record before trying again."
+        : error.localizedDescription
       if let error = error as? NativeAPIError, !error.uncertain { key = nil }
     }
   }
@@ -444,7 +459,10 @@ struct NativeMemberEditor: View {
       key = nil
       saved()
     } catch {
-      self.error = error.localizedDescription
+      self.error =
+        nativeRequestCancelled(error)
+        ? "The request was interrupted. Check the record before trying again."
+        : error.localizedDescription
       if let e = error as? NativeAPIError { fields = e.fields }
       if let error = error as? NativeAPIError, !error.uncertain { key = nil }
     }

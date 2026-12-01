@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 struct NativeMore: View {
   @EnvironmentObject var session: ScannerModel
@@ -142,7 +143,11 @@ struct NativeNotificationList: View {
               _ = try await session.api.request(
                 "/admin/notifications", method: "PATCH", body: .object(["is_read": .bool(true)]))
               await load()
-            } catch { self.error = error.localizedDescription }
+            } catch {
+              if !nativeRequestCancelled(error) && !Task.isCancelled {
+                self.error = error.localizedDescription
+              }
+            }
           }
         }.disabled(loading || items.isEmpty)
       }
@@ -157,13 +162,21 @@ struct NativeNotificationList: View {
       total = r["total"].int
       session.updateBadge(r["unreadCount"].int)
       error = nil
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      if !nativeRequestCancelled(error) && !Task.isCancelled {
+        self.error = error.localizedDescription
+      }
+    }
   }
   func remove(_ id: String) async {
     do {
       _ = try await session.api.request("/admin/notifications/" + id, method: "DELETE")
       await load()
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      if !nativeRequestCancelled(error) && !Task.isCancelled {
+        self.error = error.localizedDescription
+      }
+    }
   }
 }
 struct NativeNotificationDetail: View {
@@ -215,7 +228,11 @@ struct NativeNotificationDetail: View {
             body: .object(["is_read": .bool(true)]))
           let r = try await session.api.request("/admin/notifications?pageSize=1")
           session.updateBadge(r["unreadCount"].int)
-        } catch { self.error = error.localizedDescription }
+        } catch {
+          if !nativeRequestCancelled(error) && !Task.isCancelled {
+            self.error = error.localizedDescription
+          }
+        }
       }
     }
   }
@@ -223,6 +240,14 @@ struct NativeNotificationDetail: View {
 struct NativeNotificationSettings: View {
   @EnvironmentObject var session: ScannerModel
   @State private var data: NativeJSON = .null
+  @State private var permission = "notDetermined"
+  @Environment(\.openURL) private var openURL
+  var enabledHere: Bool {
+    ["authorized", "provisional"].contains(permission)
+      && data["devices"].items.contains {
+        $0["installationId"].string == NativeNotifications.shared.installation
+      }
+  }
   @State private var busy = false
   @State private var error: String?
   @State private var notice: String?
@@ -235,7 +260,19 @@ struct NativeNotificationSettings: View {
   var body: some View {
     Form {
       Section {
-        Button("Enable on this iPhone") { Task { await enable() } }.disabled(busy)
+        if enabledHere {
+          Label("Enabled on this iPhone", systemImage: "checkmark.circle.fill").foregroundStyle(
+            .green)
+        } else if permission == "denied" {
+          Text("Notifications are turned off in iPhone Settings.")
+          Button("Open notification settings") {
+            if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+              openURL(url)
+            }
+          }
+        } else {
+          Button("Enable on this iPhone") { Task { await enable() } }.disabled(busy)
+        }
         if let notice { Text(notice).foregroundStyle(.green) }
       }
       if let error { NativeErrorView(error: error, retry: { Task { await load() } }) }
@@ -265,13 +302,28 @@ struct NativeNotificationSettings: View {
       }
     }.navigationTitle("Device notifications").navigationBarTitleDisplayMode(.inline).task {
       await load()
+    }.onReceive(
+      NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
+    ) { _ in
+      Task { await load() }
     }
   }
   func load() async {
     do {
       data = try await session.api.request("/admin/app-notifications")
+      let settings = await UNUserNotificationCenter.current().notificationSettings()
+      switch settings.authorizationStatus {
+      case .authorized: permission = "authorized"
+      case .provisional, .ephemeral: permission = "provisional"
+      case .denied: permission = "denied"
+      default: permission = "notDetermined"
+      }
       error = nil
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      if !nativeRequestCancelled(error) && !Task.isCancelled {
+        self.error = error.localizedDescription
+      }
+    }
   }
   func enable() async {
     busy = true
@@ -281,7 +333,11 @@ struct NativeNotificationSettings: View {
       try await session.registerPush(try await session.pushState("enable"))
       notice = "Notifications enabled on this iPhone."
       await load()
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      if !nativeRequestCancelled(error) && !Task.isCancelled {
+        self.error = error.localizedDescription
+      }
+    }
   }
   func preference(_ key: String, _ value: Bool) async {
     busy = true
@@ -292,7 +348,11 @@ struct NativeNotificationSettings: View {
       _ = try await session.api.request(
         "/admin/app-notifications/preferences", method: "PATCH", body: .object(prefs))
       await load()
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      if !nativeRequestCancelled(error) && !Task.isCancelled {
+        self.error = error.localizedDescription
+      }
+    }
   }
   func remove(_ id: String) async {
     busy = true
@@ -301,7 +361,11 @@ struct NativeNotificationSettings: View {
       _ = try await session.api.request("/admin/app-notifications/devices/" + id, method: "DELETE")
       notice = "Notifications turned off for that device."
       await load()
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      if !nativeRequestCancelled(error) && !Task.isCancelled {
+        self.error = error.localizedDescription
+      }
+    }
   }
 }
 struct NativeProfile: View {
@@ -366,7 +430,11 @@ struct NativeProfile: View {
       github = p["github_url"].string
       website = p["portfolio_url"].string
       image = p["image_url"].string
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      if !nativeRequestCancelled(error) && !Task.isCancelled {
+        self.error = error.localizedDescription
+      }
+    }
   }
   func save() async {
     busy = true
@@ -386,7 +454,10 @@ struct NativeProfile: View {
         ]))
       notice = "Profile saved."
     } catch {
-      self.error = error.localizedDescription
+      self.error =
+        nativeRequestCancelled(error)
+        ? "The request was interrupted. Check the record before trying again."
+        : error.localizedDescription
       if let error = error as? NativeAPIError { fieldErrors = error.fields }
     }
   }

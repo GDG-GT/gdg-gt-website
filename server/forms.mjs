@@ -97,7 +97,7 @@ export async function formRoutes(
     /^\/api\/v1\/admin\/forms(?:\/([^/]+)(?:\/(draft|validate|versions|publish|state|duplicate|restore))?)?$/,
   );
   const publicRoute = path.match(
-    /^\/api\/v1\/forms\/([^/]+)(?:\/(submissions|preview|drafts|edits)(?:\/(load|recovery))?)?$/,
+    /^\/api\/v1\/forms\/([^/]+)(?:\/(submissions|preview|drafts|edits|availability)(?:\/(load|recovery))?)?$/,
   );
   if (!admin && !publicRoute) return false;
   const can = async (actor, id, action, team = null) =>
@@ -229,7 +229,7 @@ export async function formRoutes(
     allowMethod(
       request,
       response,
-      operation && operation !== "preview" ? ["POST"] : ["GET"],
+      operation && !["preview", "availability"].includes(operation) ? ["POST"] : ["GET"],
     );
     await rate(
       "forms." +
@@ -684,6 +684,13 @@ export async function formRoutes(
       );
       return true;
     }
+    const bookedOptions = definition.fields.some(f => f.uniqueChoice)
+      ? checked(await db.rpc("form_booking_availability", { p_form: form.id, p_response: editResponse?.id || null })) : {};
+    if (operation === "availability") {
+      allowMethod(request, response, ["GET"]);
+      sendJson(response, 200, { bookedOptions }, requestId);
+      return true;
+    }
     if (!operation) {
       // No owner, collaborator, token, private rule, or response-count projection.
       const settings = { ...definition.settings, access: "public" };
@@ -703,6 +710,7 @@ export async function formRoutes(
             versionId: published.id,
             version: published.version,
             respondentContext,
+            bookedOptions,
             ssoAvailable:
               !!providerConfig(process.env) &&
               ["public", "verified"].includes(form.access_mode),
@@ -918,6 +926,7 @@ export async function formRoutes(
               versionId: published.id,
               version: published.version,
               respondentContext,
+              bookedOptions,
               copyAvailable,
             },
           },

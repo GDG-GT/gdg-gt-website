@@ -1,0 +1,23 @@
+BEGIN;
+INSERT INTO public.admin_users(id,email,password_hash,role,is_active)VALUES('a1610000-0000-4000-8000-000000000001','booking-fixture@example.test','fixture','super_admin',true);
+DO $$ DECLARE f uuid;v uuid;r uuid;s uuid;d jsonb;result jsonb;next_version uuid;field uuid:='a1610000-0000-4000-8000-000000000010';BEGIN
+ d:='{"title":"Booking fixture","description":"Fictional","fields":[{"id":"a1610000-0000-4000-8000-000000000010","type":"dropdown","label":"Time","required":true,"uniqueChoice":true,"options":["1:30 PM","1:45 PM"],"optionIds":["a1610000-0000-4000-8000-000000000011","a1610000-0000-4000-8000-000000000012"]}],"sections":[],"settings":{"access":"public","receipts":false,"limit":0,"resume":false,"editing":true,"retentionDays":365}}';
+ result:=public.mutate_form('a1610000-0000-4000-8000-000000000001',NULL,'create',NULL,jsonb_build_object('slug','booking-fixture','definition',d),NULL,gen_random_uuid());f:=(result->>'id')::uuid;
+ result:=public.mutate_form('a1610000-0000-4000-8000-000000000001',f,'publish',1,jsonb_build_object('definition',d),repeat('a',64),gen_random_uuid());v:=(result->>'published_version_id')::uuid;
+ INSERT INTO public.form_responses(form_id,version_id,idempotency_key_hash,request_hash)VALUES(f,v,repeat('1',64),repeat('a',64))RETURNING id INTO r;
+ INSERT INTO public.form_answers(response_id,field_id,value)VALUES(r,field,'"1:30 PM"');
+ IF public.form_booking_availability(f,NULL)->field::text<>'["a1610000-0000-4000-8000-000000000011"]'::jsonb THEN RAISE EXCEPTION 'Availability missing';END IF;
+ IF public.form_booking_availability(f,r)<>'{}' THEN RAISE EXCEPTION 'Own booking blocked during edit';END IF;
+ INSERT INTO public.form_responses(form_id,version_id,idempotency_key_hash,request_hash)VALUES(f,v,repeat('2',64),repeat('a',64))RETURNING id INTO s;
+ BEGIN INSERT INTO public.form_answers(response_id,field_id,value)VALUES(s,field,'"1:30 PM"');RAISE EXCEPTION 'Duplicate booking accepted';EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'SLOT_TAKEN' THEN RAISE;END IF;END;
+ INSERT INTO public.form_answers(response_id,field_id,value)VALUES(s,field,'"1:45 PM"');
+ BEGIN UPDATE public.form_answers SET value='"1:45 PM"' WHERE response_id=r;RAISE EXCEPTION 'Conflicting reschedule accepted';EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'SLOT_TAKEN' THEN RAISE;END IF;END;
+ IF(SELECT option_id FROM public.form_choice_bookings WHERE response_id=r)<>'a1610000-0000-4000-8000-000000000011' THEN RAISE EXCEPTION 'Failed edit lost old slot';END IF;
+ UPDATE public.form_responses SET deleted_at=now() WHERE id=s;
+ UPDATE public.form_answers SET value='"1:45 PM"' WHERE response_id=r;
+ IF(SELECT count(*) FROM public.form_choice_bookings WHERE form_id=f)<>1 THEN RAISE EXCEPTION 'Reschedule/deletion did not release slot';END IF;
+ INSERT INTO public.form_versions(form_id,version,definition,schema_hash,published_by)VALUES(f,2,jsonb_set(d,'{fields,0,options,1}','"2:00 PM"'),repeat('b',64),'a1610000-0000-4000-8000-000000000001')RETURNING id INTO next_version;
+ BEGIN UPDATE public.forms SET published_version_id=next_version WHERE id=f;RAISE EXCEPTION 'Booked label changed';EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'BOOKED_OPTIONS_CHANGED' THEN RAISE;END IF;END;
+ IF has_table_privilege('anon','public.form_choice_bookings','SELECT') OR has_function_privilege('authenticated','public.form_booking_availability(uuid,uuid)','EXECUTE') THEN RAISE EXCEPTION 'Browser booking privileges';END IF;
+END $$;
+ROLLBACK;

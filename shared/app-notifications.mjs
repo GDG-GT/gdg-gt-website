@@ -8,5 +8,6 @@ export const appDeviceRegistration = z.discriminatedUnion("platform", [
 ]);
 export function appNotificationPayload(notice) {
   const titles = { forms: "Form update", events: "Event update", newsletter: "Chapter news", accounts: "Account update", id: "Membership card update", contact: "Chapter inquiry update", workspace: "Workspace update" };
-  return { type: "workspace-update", notificationId: notice.notificationId, title: titles[notice.category] || titles.workspace, body: "Open GDG Workspace to view your update.", path: "/admin/notifications", badge: Math.min(9999, Math.max(0, Number(notice.badge) || 0)) };
+  const clean = (value, max) => typeof value === "string" ? value.replace(/<[^>]*>/g, "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
+  return { type: "workspace-update", notificationId: notice.notificationId, title: clean(notice.title, 120) || titles[notice.category] || titles.workspace, body: clean(notice.message, 240) || "A new update is ready.", path: "/admin/notifications", badge: Math.min(9999, Math.max(0, Number(notice.badge) || 0)) };
 }

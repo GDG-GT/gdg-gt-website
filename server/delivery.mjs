@@ -586,13 +586,14 @@ export async function runDelivery({
   const config = serverConfig(env),
     mail = mailConfig(env),
     jobs = checked(await db.rpc("claim_delivery_jobs", { p_limit: limit }));
-  const transport = createMailTransport(env);
   const result = {
     claimed: jobs.length,
     completed: 0,
     retried: 0,
     lostLease: 0,
   };
+  if (!jobs.length) return result;
+  const transport = createMailTransport(env);
   try {
     for (const job of jobs) {
       let providerId = null,

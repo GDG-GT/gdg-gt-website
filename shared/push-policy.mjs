@@ -2,7 +2,8 @@
 // Push content is untrusted and can only open a canonical public event.
 export function pushNotification(value, origin) {
   if (value?.type === "workspace-update" && /^[0-9a-f-]{36}$/.test(value.notificationId || "") && value.path === "/admin/notifications") {
-    return { title: "GDG Workspace", options: { body: "You have a new chapter update.", icon: "/icons/pwa-192.png", tag: "gdg-update:" + value.notificationId,
+    const text = (v, max) => typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : "";
+    return { title: text(value.title, 120) || "GDG Workspace", options: { body: text(value.body, 240) || "A new update is ready.", icon: "/icons/pwa-192.png", tag: "gdg-update:" + value.notificationId,
       renotify: false, data: { url: new URL("/admin/notifications", origin).href } } };
   }
   if (

@@ -28,7 +28,7 @@ Deployment decision (Tejas, 2026-11-07): use the owner's chosen hosting and own
 domain. Do not require Georgia Tech institutional hosting. Resend is the email
 provider. Production was subsequently authorized and deployed to gdggt.dev;
 server credentials are held in private runtime configuration. Browser push uses
-Web Push/VAPID separately. GT member SSO is active; workspace and Forms SSO is being completed,
+Web Push/VAPID separately. GT SSO is active for members, workspace accounts and Forms; native iPhone GT sign-in and exclusive Forms booking are being released in the December1 batch,
 Google sign-in is excluded, and GDG community/GT Engage integration remains research.
 
 Create the public identity and operating system for Google Developer Group on Campus at Georgia Institute of Technology. The site must make the chapter feel credible, energetic, technical, and specific to Georgia Tech while giving the chapter a secure way to run its work without direct database administration.

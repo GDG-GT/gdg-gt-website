@@ -16,7 +16,7 @@ BEGIN
  IF public.prepare_app_push(j.id,gen_random_uuid()) IS NOT NULL THEN RAISE EXCEPTION 'Unleased push prepared';END IF;
  UPDATE public.delivery_jobs SET state='running',lease_token=gen_random_uuid(),locked_until=now()+interval '1 minute' WHERE id=j.id RETURNING * INTO j;
  r:=public.prepare_app_push(j.id,j.lease_token);
- IF r->>'encrypted'<>'encrypted-device' OR r::text LIKE '%Private%' THEN RAISE EXCEPTION 'Push payload leak';END IF;
+ IF r->>'encrypted'<>'encrypted-device' OR r->>'title'<>'Private title' OR r->>'message'<>'Private answer must never enter push' THEN RAISE EXCEPTION 'Authorized push summary missing';END IF;
  IF public.finish_app_push(j.id,gen_random_uuid(),'accepted') THEN RAISE EXCEPTION 'Stale push lease accepted';END IF;
  prefs:='{"forms":true,"events":true,"newsletter":true,"accounts":true,"id":true,"contact":true,"workspace":false}';
  PERFORM public.save_app_notification_preferences(a,s,prefs);

@@ -17,6 +17,7 @@ export default function FieldRenderer({
   preview = false,
   error,
   fileControl,
+  bookedOptions = [],
 }: {
   field: FormField;
   value?: Answer;
@@ -24,6 +25,7 @@ export default function FieldRenderer({
   preview?: boolean;
   error?: string;
   fileControl?: ReactNode;
+  bookedOptions?: string[];
 }) {
   const inputId = `field-${field.id}`;
   const selected = ["radio", "checkbox"].includes(field.type)
@@ -101,6 +103,22 @@ export default function FieldRenderer({
         .join(" ") || undefined,
     "aria-invalid": !!error,
   };
+  if (field.uniqueChoice) return (
+    <fieldset className="gt-rendered-field gt-booking-field" id={inputId} disabled={preview} aria-invalid={!!error}>
+      <legend>{label}</legend>{help}
+      <p className="gt-helper">Choose a time. Your slot is confirmed when you submit.</p>
+      <div className="gt-booking-options">
+        {field.options.map((option, i) => {
+          const booked = bookedOptions.includes(field.optionIds?.[i] || "");
+          return <label key={field.optionIds?.[i] || option} className={booked ? "is-booked" : text === option ? "is-selected" : ""}>
+            <input type="radio" name={inputId} value={option} checked={text === option} disabled={preview || booked} required={field.required && !preview} onChange={() => onChange(option)} />
+            <span>{option}</span>{booked && <small>Booked</small>}
+          </label>;
+        })}
+      </div>
+      {field.options.length > 0 && field.options.every((_,i) => bookedOptions.includes(field.optionIds?.[i] || "")) && <p role="status">All times are booked. Contact the chapter for another interview time.</p>}
+    </fieldset>
+  );
   if (
     [
       "radio",

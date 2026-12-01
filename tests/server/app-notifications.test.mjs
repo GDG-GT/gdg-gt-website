@@ -55,12 +55,15 @@ describe("account-bound multi-platform notifications", () => {
     expect(providerResult(503)).toBe("retry");
     expect(providerResult(403)).toBe("failed");
   });
-  it("ignores untrusted push text and permits only the protected notifications destination", () => {
+  it("uses authorized bounded summaries and permits only the protected notifications destination", () => {
     const payload = appNotificationPayload({ notificationId: id, category: "forms", badge: 100000, subject: "Private resume", answers: "secret" });
     expect(JSON.stringify(payload)).not.toMatch(/Private resume|secret/);
     expect(payload.badge).toBe(9999);
     const notice = pushNotification({ ...payload, body: "private answers", path: "/admin/notifications" }, "https://gdggt.dev");
-    expect(notice.options.body).toBe("You have a new chapter update.");
+    expect(notice.options.body).toBe("private answers");
+    const content = appNotificationPayload({ notificationId: id, category: "newsletter", title: "Interview invitations", message: "Choose your interview time.", badge: 1 });
+    expect(content.title).toBe("Interview invitations");
+    expect(content.body).toBe("Choose your interview time.");
     expect(canonicalPushClick(notice.options.data.url, "https://gdggt.dev")).toBe("https://gdggt.dev/admin/notifications");
     expect(pushNotification({ ...payload, path: "https://evil.test" }, "https://gdggt.dev")).toBeNull();
   });

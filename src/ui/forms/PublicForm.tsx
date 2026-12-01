@@ -15,7 +15,7 @@ import {
   Save,
   ShieldCheck,
 } from "lucide-react";
-import { Badge, Button, EmptyState, Field } from "../primitives";
+import { Badge, Brand, Button, EmptyState, Field } from "../primitives";
 import {
   visibleFields,
   formPath,
@@ -62,6 +62,7 @@ type RespondentForm = FormDefinition & {
   };
   copyAvailable?: boolean;
   ssoAvailable?: boolean;
+  bookedOptions?: Record<string, string[]>;
 };
 
 export default function PublicForm() {
@@ -474,6 +475,19 @@ function RespondentFormRuntime({
     return () => controller.abort();
   }, [slug, preview, tokens, loadAttempt, stopped, blocked]);
   useEffect(() => {
+    if (!form?.fields.some(field => field.uniqueChoice) || preview || tokens.edit || accessRequired || submitted || blocked || stopped) return;
+    let live = true;
+    const controller = new AbortController();
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      void api<{ bookedOptions: Record<string, string[]> }>(`/forms/${slug}/availability`, { formAccessToken: tokens.access, signal: controller.signal })
+        .then(data => { if (live) setForm(previous => previous ? { ...previous, bookedOptions: data.bookedOptions } : previous); }).catch(() => {});
+    };
+    const timer = window.setInterval(refresh, 30000);
+    window.addEventListener("focus", refresh);
+    return () => { live = false; controller.abort(); window.clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, [form?.versionId, form?.fields, preview, tokens.edit, tokens.access, accessRequired, submitted, blocked, stopped, slug]);
+  useEffect(() => {
     if (loading || pending || !focusTarget.current) return;
     const target = focusTarget.current;
     focusTarget.current = undefined;
@@ -511,8 +525,9 @@ function RespondentFormRuntime({
   if (!loading && accessRequired)
     return (
       <div className="gt-public-form-page">
-        <section className="gt-public-form-sheet gt-form">
-          <h1>
+        <section className="gt-public-form-sheet gt-form-access" aria-labelledby="form-access-title">
+          <Brand compact />
+          <h1 id="form-access-title">
             {accessMethod === "campus"
               ? "Sign in with Georgia Tech"
               : "This form requires private access"}
@@ -761,6 +776,14 @@ function RespondentFormRuntime({
     focusTarget.current = { kind: "heading" };
     setSubmitted(true);
   };
+  const refreshAvailability = async () => {
+    if (!form?.fields.some(field => field.uniqueChoice) || preview) return;
+    const booked = editToken.current
+      ? (await api<{ form: RespondentForm }>(`/forms/${slug}/edits/load`, { method: "POST", protected: form.respondentContext?.source === "account", body: { editToken: editToken.current, ...(tokens.access ? { accessToken: tokens.access } : {}) } })).form.bookedOptions || {}
+      : (await api<{ bookedOptions: Record<string, string[]> }>(`/forms/${slug}/availability`, { formAccessToken: tokens.access })).bookedOptions;
+    setForm(previous => previous ? { ...previous, bookedOptions: booked } : previous);
+    return booked;
+  };
   const dispatch = async (original: RespondentWriteIntent) => {
     if (operation.current || !navigator.onLine) return;
     submission.current = original;
@@ -786,7 +809,15 @@ function RespondentFormRuntime({
         return;
       }
       setError((e as Error).message);
-      if (e instanceof ApiFailure && e.status === 409) setWriteConflict(true);
+      if (e instanceof ApiFailure && e.code === "SLOT_TAKEN") {
+        const booked = await refreshAvailability().catch(() => undefined);
+        const bookingFields = form?.fields.filter(field => field.uniqueChoice) || [];
+        const taken = bookingFields.filter(field => !booked || booked[field.id]?.includes(field.optionIds?.[field.options.indexOf(String(answers[field.id]))] || ""));
+        setAnswers(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => !taken.some(field => field.id === id))));
+        setFieldErrors(Object.fromEntries(taken.map(field => [field.id, "This slot was just booked. Choose another time."])));
+        setStep(Math.max(0, sections.findIndex(section => section.id === taken[0]?.sectionId)));
+        setWriteConflict(false);
+      } else if (e instanceof ApiFailure && e.status === 409) setWriteConflict(true);
       if (e instanceof ApiFailure && e.fields) {
         setFieldErrors(e.fields);
         const invalid = displayFields.find((field) => !!e.fields?.[field.id]);
@@ -1255,6 +1286,7 @@ function RespondentFormRuntime({
                     <FieldRenderer
                       key={field.id}
                       field={field}
+                      bookedOptions={form.bookedOptions?.[field.id]}
                       value={answers[field.id]}
                       error={fieldErrors[field.id]}
                       fileControl={

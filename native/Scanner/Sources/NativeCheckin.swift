@@ -75,10 +75,17 @@ struct NativeScanResult: Identifiable {
           }
         }
       error = nil
-    } catch { self.error = error.localizedDescription }
+    } catch {
+      if !nativeRequestCancelled(error) && !Task.isCancelled {
+        self.error = error.localizedDescription
+      }
+    }
   }
   func choose(_ key: String) {
-    guard pending==nil && !processing else{error="Retry the pending check-in before changing activities or events.";return}
+    guard pending == nil && !processing else {
+      error = "Retry the pending check-in before changing activities or events."
+      return
+    }
     pause()
     selected = key
     activity = ""
@@ -112,7 +119,7 @@ struct NativeScanResult: Identifiable {
       })
     nfc?.start()
   }
-  func sceneChanged(_ phase:ScenePhase){if phase == .background{pause()}}
+  func sceneChanged(_ phase: ScenePhase) { if phase == .background { pause() } }
   func pause() {
     epoch += 1
     running = false
