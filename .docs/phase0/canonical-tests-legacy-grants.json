@@ -163,7 +163,8 @@
     "202611300159_campus_sso.sql",
     "202612010160_push_content.sql",
     "202612010161_form_bookings.sql",
-    "202612010162_verified_member_aliases.sql"
+    "202612010162_verified_member_aliases.sql",
+    "202612010163_preserve_booked_times.sql"
   ],
   "tests": [
     {
@@ -820,6 +821,10 @@
     },
     {
       "name": "202612010162_verified_member_aliases.sql",
+      "passed": true
+    },
+    {
+      "name": "202612010163_preserve_booked_times.sql",
       "passed": true
     },
     {
