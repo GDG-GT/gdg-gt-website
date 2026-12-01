@@ -19,10 +19,11 @@ export default function GeorgiaTechSsoOption({
   disabled?: boolean;
   onRedirecting?: (value: boolean) => void;
 }) {
-  const [available, setAvailable] = useState(false),
+  const [discoveredAvailable, setAvailable] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const safety = useContext(NavigationSafetyContext);
+  const available = knownAvailable ?? discoveredAvailable;
   useEffect(() => {
     if (knownAvailable !== undefined) {
       setAvailable(knownAvailable);

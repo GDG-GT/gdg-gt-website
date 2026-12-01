@@ -3106,6 +3106,13 @@ fieldset.gt-event-fields {
 .gt-success p {
   color: #69584b;
   max-width: 44ch;
+  overflow-wrap: anywhere;
+}
+.gt-success > a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
 }
 .gt-team-intro {
   text-align: center;
@@ -5038,6 +5045,39 @@ fieldset.gt-event-fields {
   overflow: hidden;
   box-shadow: var(--warm-shadow);
 }
+.gt-public-form-page > .gt-public-form-sheet + .gt-public-form-sheet {
+  margin-top: 24px;
+}
+.gt-public-form-content {
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+.gt-public-form-sheet.gt-public-form-content > * {
+  margin: 0;
+}
+.gt-public-form-content > :is(h1, h2) {
+  font-size: 1.35rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.gt-public-form-content > p {
+  font-size: .95rem;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+.gt-public-form-content > .gt-button {
+  max-width: 100%;
+}
+.gt-public-form-content > .gt-skeleton {
+  align-self: stretch;
+}
+.gt-public-form-content > [role="status"]:empty {
+  display: none;
+}
 .gt-public-form-intro {
   padding: 36px 40px 25px;
 }
@@ -6475,6 +6515,9 @@ fieldset.gt-event-fields {
   }
   .gt-public-form-sheet {
     border-radius: 16px;
+  }
+  .gt-public-form-content {
+    padding: 24px;
   }
   .gt-public-form-intro {
     padding: 26px 23px 20px;

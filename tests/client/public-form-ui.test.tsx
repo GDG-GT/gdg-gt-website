@@ -88,6 +88,52 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("FORM-TEST-031: respondent identity, submission, privacy and recovery UI", () => {
+  it("keeps a neutral loading state until the actual access method and SSO availability arrive together", async () => {
+    let resolve!: (value: { method: string; available: boolean }) => void;
+    const options = new Promise<{ method: string; available: boolean }>(
+      (done) => {
+        resolve = done;
+      },
+    );
+    apiMock.mockImplementation(async (path: string) => {
+      if (path.startsWith("/sso/options")) return options;
+      throw new ApiFailure(403, "ACCESS_REQUIRED", "Private access required");
+    });
+    mount();
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith(
+        "/sso/options?form=fictional",
+        expect.anything(),
+      ),
+    );
+    expect(screen.getByRole("status", { name: "Loading form" })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Request verification link" }),
+    ).toBeNull();
+    expect(screen.queryByText("This form requires private access")).toBeNull();
+    await act(async () => resolve({ method: "campus", available: true }));
+    await screen.findByRole("heading", { name: "Sign in with Georgia Tech" });
+    expect(
+      screen.getByRole("button", { name: "Verify with Georgia Tech" }),
+    ).toBeTruthy();
+    expect(
+      apiMock.mock.calls.filter(([path]) => path.startsWith("/sso/options")),
+    ).toHaveLength(1);
+    expect(screen.queryByRole("textbox", { name: /Email address/ })).toBeNull();
+  });
+  it("offers retry rather than an incorrect email gate when the access-method read fails", async () => {
+    apiMock.mockImplementation(async (path: string) => {
+      if (path.startsWith("/sso/options"))
+        throw new Error("Sign-in options could not load.");
+      throw new ApiFailure(403, "ACCESS_REQUIRED", "Private access required");
+    });
+    mount();
+    await screen.findByText("Sign-in options could not load.");
+    expect(screen.getByRole("button", { name: "Retry form" })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Request verification link" }),
+    ).toBeNull();
+  });
   it("requires a declared name/email and focuses the invalid identity before any write", async () => {
     apiMock.mockResolvedValue({ form: fixture() });
     mount();
@@ -303,9 +349,11 @@ describe("FORM-TEST-031: respondent identity, submission, privacy and recovery U
     ).toBeTruthy();
   });
   it("distinguishes private-access denial from a generic load failure without leaking a form", async () => {
-    apiMock.mockRejectedValue(
-      new ApiFailure(403, "ACCESS_REQUIRED", "Private access required"),
-    );
+    apiMock.mockImplementation(async (path: string) => {
+      if (path.startsWith("/sso/options"))
+        return { method: "email", available: false };
+      throw new ApiFailure(403, "ACCESS_REQUIRED", "Private access required");
+    });
     const view = mount();
     await screen.findByRole("heading", {
       name: "This form requires private access",
@@ -477,6 +525,8 @@ describe("FORM-TEST-031: respondent identity, submission, privacy and recovery U
   });
   it("requests a private verification link with a bounded entered identity and preserves generic delivery feedback", async () => {
     apiMock.mockImplementation(async (path: string) => {
+      if (path.startsWith("/sso/options"))
+        return { method: "email", available: false };
       if (path.endsWith("/verify"))
         return { message: "If eligible, a private access link is on its way." };
       throw new ApiFailure(403, "ACCESS_REQUIRED", "Private access required");

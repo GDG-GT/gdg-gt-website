@@ -200,22 +200,10 @@ function RespondentFormRuntime({
     [savedLink, setSavedLink] = useState(""),
     [accessRequired, setAccessRequired] = useState(false),
     [ssoRedirecting, setSsoRedirecting] = useState(false),
-    [accessMethod, setAccessMethod] = useState("link");
-  useEffect(() => {
-    if (!accessRequired) return;
-    let live = true;
-    void api<{ method: string }>(
-      "/sso/options?form=" + encodeURIComponent(slug || ""),
-      {},
-    )
-      .then((r) => {
-        if (live) setAccessMethod(r.method);
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [accessRequired, slug]);
+    [accessOptions, setAccessOptions] = useState<{
+      method: string;
+      available: boolean;
+    }>();
   const [tokens, setTokens] = useState(() => {
     const values = new URLSearchParams(
       (initialFragment ?? window.location.hash).slice(1),
@@ -384,6 +372,7 @@ function RespondentFormRuntime({
     setLoadError("");
     setLoadStatus(undefined);
     setAccessRequired(false);
+    setAccessOptions(undefined);
     const load = async () => {
       if (tokens.edit && !preview) {
         const data = await api<{
@@ -461,12 +450,27 @@ function RespondentFormRuntime({
       }
     };
     load()
-      .catch((e) => {
+      .catch(async (e) => {
         if (!controller.signal.aborted) {
           setLoadError(e.message);
           setLoadStatus(e instanceof ApiFailure ? e.status : undefined);
-          if (e instanceof ApiFailure && e.code === "ACCESS_REQUIRED")
-            setAccessRequired(true);
+          if (e instanceof ApiFailure && e.code === "ACCESS_REQUIRED") {
+            try {
+              const options = await api<{ method: string; available: boolean }>(
+                "/sso/options?form=" + encodeURIComponent(slug || ""),
+                { signal: controller.signal },
+              );
+              if (controller.signal.aborted) return;
+              setAccessOptions(options);
+              setAccessRequired(true);
+            } catch (error) {
+              if (controller.signal.aborted) return;
+              setLoadError((error as Error).message);
+              setLoadStatus(
+                error instanceof ApiFailure ? error.status : undefined,
+              );
+            }
+          }
         }
       })
       .finally(() => {
@@ -475,18 +479,54 @@ function RespondentFormRuntime({
     return () => controller.abort();
   }, [slug, preview, tokens, loadAttempt, stopped, blocked]);
   useEffect(() => {
-    if (!form?.fields.some(field => field.uniqueChoice) || preview || tokens.edit || accessRequired || submitted || blocked || stopped) return;
+    if (
+      !form?.fields.some((field) => field.uniqueChoice) ||
+      preview ||
+      tokens.edit ||
+      accessRequired ||
+      submitted ||
+      blocked ||
+      stopped
+    )
+      return;
     let live = true;
     const controller = new AbortController();
     const refresh = () => {
       if (document.visibilityState !== "visible") return;
-      void api<{ bookedOptions: Record<string, string[]> }>(`/forms/${slug}/availability`, { formAccessToken: tokens.access, signal: controller.signal })
-        .then(data => { if (live) setForm(previous => previous ? { ...previous, bookedOptions: data.bookedOptions } : previous); }).catch(() => {});
+      void api<{ bookedOptions: Record<string, string[]> }>(
+        `/forms/${slug}/availability`,
+        { formAccessToken: tokens.access, signal: controller.signal },
+      )
+        .then((data) => {
+          if (live)
+            setForm((previous) =>
+              previous
+                ? { ...previous, bookedOptions: data.bookedOptions }
+                : previous,
+            );
+        })
+        .catch(() => {});
     };
     const timer = window.setInterval(refresh, 30000);
     window.addEventListener("focus", refresh);
-    return () => { live = false; controller.abort(); window.clearInterval(timer); window.removeEventListener("focus", refresh); };
-  }, [form?.versionId, form?.fields, preview, tokens.edit, tokens.access, accessRequired, submitted, blocked, stopped, slug]);
+    return () => {
+      live = false;
+      controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [
+    form?.versionId,
+    form?.fields,
+    preview,
+    tokens.edit,
+    tokens.access,
+    accessRequired,
+    submitted,
+    blocked,
+    stopped,
+    slug,
+  ]);
   useEffect(() => {
     if (loading || pending || !focusTarget.current) return;
     const target = focusTarget.current;
@@ -522,24 +562,27 @@ function RespondentFormRuntime({
         </EmptyState>
       </div>
     );
-  if (!loading && accessRequired)
+  if (!loading && accessRequired && accessOptions)
     return (
       <div className="gt-public-form-page">
-        <section className="gt-public-form-sheet gt-form-access" aria-labelledby="form-access-title">
+        <section
+          className="gt-public-form-sheet gt-form-access"
+          aria-labelledby="form-access-title"
+        >
           <Brand compact />
           <h1 id="form-access-title">
-            {accessMethod === "campus"
+            {accessOptions.method === "campus"
               ? "Sign in with Georgia Tech"
               : "This form requires private access"}
           </h1>
           <p>
-            {accessMethod === "campus"
+            {accessOptions.method === "campus"
               ? "Use your Georgia Tech account to verify your identity and open this form."
-              : accessMethod === "workspace"
+              : accessOptions.method === "workspace"
                 ? "This form requires your authorized chapter account."
                 : "Open your invitation or access link. For forms that verify email, request a link below."}
           </p>
-          {!["campus", "workspace"].includes(accessMethod) && (
+          {!["campus", "workspace"].includes(accessOptions.method) && (
             <form
               className="gt-form"
               onSubmit={async (event) => {
@@ -628,6 +671,7 @@ function RespondentFormRuntime({
             </p>
           )}
           <GeorgiaTechSsoOption
+            available={accessOptions.available}
             purpose="form"
             slug={slug}
             disabled={pending || !!uncertain}
@@ -641,7 +685,7 @@ function RespondentFormRuntime({
     return (
       <div className="gt-public-form-page">
         <div
-          className="gt-public-form-sheet"
+          className="gt-public-form-sheet gt-public-form-content"
           role="status"
           aria-label="Loading form"
         >
@@ -695,7 +739,7 @@ function RespondentFormRuntime({
   if (closed)
     return (
       <div className="gt-public-form-page">
-        <div className="gt-public-form-sheet">
+        <div className="gt-public-form-sheet gt-public-form-content">
           <Badge>Not accepting responses</Badge>
           <h1>{definition.title}</h1>
           <p>
@@ -777,11 +821,27 @@ function RespondentFormRuntime({
     setSubmitted(true);
   };
   const refreshAvailability = async () => {
-    if (!form?.fields.some(field => field.uniqueChoice) || preview) return;
+    if (!form?.fields.some((field) => field.uniqueChoice) || preview) return;
     const booked = editToken.current
-      ? (await api<{ form: RespondentForm }>(`/forms/${slug}/edits/load`, { method: "POST", protected: form.respondentContext?.source === "account", body: { editToken: editToken.current, ...(tokens.access ? { accessToken: tokens.access } : {}) } })).form.bookedOptions || {}
-      : (await api<{ bookedOptions: Record<string, string[]> }>(`/forms/${slug}/availability`, { formAccessToken: tokens.access })).bookedOptions;
-    setForm(previous => previous ? { ...previous, bookedOptions: booked } : previous);
+      ? (
+          await api<{ form: RespondentForm }>(`/forms/${slug}/edits/load`, {
+            method: "POST",
+            protected: form.respondentContext?.source === "account",
+            body: {
+              editToken: editToken.current,
+              ...(tokens.access ? { accessToken: tokens.access } : {}),
+            },
+          })
+        ).form.bookedOptions || {}
+      : (
+          await api<{ bookedOptions: Record<string, string[]> }>(
+            `/forms/${slug}/availability`,
+            { formAccessToken: tokens.access },
+          )
+        ).bookedOptions;
+    setForm((previous) =>
+      previous ? { ...previous, bookedOptions: booked } : previous,
+    );
     return booked;
   };
   const dispatch = async (original: RespondentWriteIntent) => {
@@ -811,13 +871,41 @@ function RespondentFormRuntime({
       setError((e as Error).message);
       if (e instanceof ApiFailure && e.code === "SLOT_TAKEN") {
         const booked = await refreshAvailability().catch(() => undefined);
-        const bookingFields = form?.fields.filter(field => field.uniqueChoice) || [];
-        const taken = bookingFields.filter(field => !booked || booked[field.id]?.includes(field.optionIds?.[field.options.indexOf(String(answers[field.id]))] || ""));
-        setAnswers(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => !taken.some(field => field.id === id))));
-        setFieldErrors(Object.fromEntries(taken.map(field => [field.id, "This slot was just booked. Choose another time."])));
-        setStep(Math.max(0, sections.findIndex(section => section.id === taken[0]?.sectionId)));
+        const bookingFields =
+          form?.fields.filter((field) => field.uniqueChoice) || [];
+        const taken = bookingFields.filter(
+          (field) =>
+            !booked ||
+            booked[field.id]?.includes(
+              field.optionIds?.[
+                field.options.indexOf(String(answers[field.id]))
+              ] || "",
+            ),
+        );
+        setAnswers((previous) =>
+          Object.fromEntries(
+            Object.entries(previous).filter(
+              ([id]) => !taken.some((field) => field.id === id),
+            ),
+          ),
+        );
+        setFieldErrors(
+          Object.fromEntries(
+            taken.map((field) => [
+              field.id,
+              "This slot was just booked. Choose another time.",
+            ]),
+          ),
+        );
+        setStep(
+          Math.max(
+            0,
+            sections.findIndex((section) => section.id === taken[0]?.sectionId),
+          ),
+        );
         setWriteConflict(false);
-      } else if (e instanceof ApiFailure && e.status === 409) setWriteConflict(true);
+      } else if (e instanceof ApiFailure && e.status === 409)
+        setWriteConflict(true);
       if (e instanceof ApiFailure && e.fields) {
         setFieldErrors(e.fields);
         const invalid = displayFields.find((field) => !!e.fields?.[field.id]);
@@ -995,7 +1083,10 @@ function RespondentFormRuntime({
         </div>
       )}
       {!online && !submitted && (
-        <div className="gt-public-form-sheet" role="status">
+        <div
+          className="gt-public-form-sheet gt-public-form-content"
+          role="status"
+        >
           <p>
             You’re offline. Your current answers remain in this open tab.
             Reconnect to submit or save a private resume link. Reloading or
@@ -1213,7 +1304,11 @@ function RespondentFormRuntime({
                   )}
                   <Field
                     label="Your email *"
-                    hint="If you request a copy, it goes only to this address. Check it carefully."
+                    hint={
+                      form.respondentContext?.email
+                        ? "Response copies are sent to this verified address."
+                        : "Response copies are sent to this address."
+                    }
                   >
                     <input
                       id="respondent-email"
@@ -1434,8 +1529,13 @@ function RespondentFormRuntime({
         </div>
       </div>
       {savedLink && (
-        <div className="gt-public-form-sheet">
-          <h2>Your private {editToken.current ? "edit" : "resume"} link</h2>
+        <section
+          className="gt-public-form-sheet gt-public-form-content"
+          aria-labelledby="private-form-link-title"
+        >
+          <h2 id="private-form-link-title">
+            Your private {editToken.current ? "edit" : "resume"} link
+          </h2>
           <p>
             Anyone with this link can access your response. Save it privately;
             do not share it.
@@ -1457,7 +1557,7 @@ function RespondentFormRuntime({
           <p role="status" tabIndex={-1} ref={statusFeedback}>
             {feedback}
           </p>
-        </div>
+        </section>
       )}
       {!submitted && (
         <p className="gt-form-bottom-note">

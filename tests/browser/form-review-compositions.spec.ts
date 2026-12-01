@@ -11,7 +11,8 @@ const states = [
   "response revision review",
   "response retention review",
   "response export review",
-  "response sensitive reveal",
+  "authorized sensitive response",
+  "restricted sensitive response",
 ] as const;
 
 for (const state of states)
@@ -44,12 +45,13 @@ for (const state of states)
       ],
       versions: [{ ...snapshot, version: 1, publishedAt: recordedAt }],
     };
+    if (state === "restricted sensitive response")
+      form.actions = form.actions.filter(action => action !== "view_sensitive_responses");
     const root = "/admin/forms/" + form.id;
     const historyRoot = root + "/responses/" + responseId + "/history";
     const writes: string[] = [],
       unexpected: string[] = [],
-      errors: string[] = [],
-      sensitiveReads: boolean[] = [];
+      errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.route("**/api/v1/**", async (route) => {
       const request = route.request(),
@@ -74,8 +76,7 @@ for (const state of states)
       if (p === root + "/views" || p === root + "/exports")
         return reply({ items: [] });
       if (p === root + "/responses") {
-        const sensitive = url.searchParams.get("sensitive") === "true";
-        sensitiveReads.push(sensitive);
+        const sensitive = form.actions.includes("view_sensitive_responses");
         return reply({
           items: [
             {
@@ -141,9 +142,9 @@ for (const state of states)
               label: "Original fictional private question",
               type: "short",
               sensitive: true,
-              masked: true,
+              masked: url.searchParams.get("sensitive") !== "true",
               answered: true,
-              value: null,
+              value: url.searchParams.get("sensitive") === "true" ? "Fictional historical sensitive answer" : null,
             },
             {
               id: "fictional-previous-note",
@@ -290,23 +291,12 @@ for (const state of states)
         name: "Review export creation",
         exact: true,
       });
-      await expect(review).toContainText("Sensitive answers excluded.");
+      await expect(review).toContainText("Sensitive answers included.");
       await expect(
         review.getByRole("button", { name: "Create export", exact: true }),
       ).toBeEnabled();
     } else {
-      if (state === "response sensitive reveal") {
-        const reveal = page.getByRole("checkbox", {
-          name: "Reveal sensitive answers (audited)",
-          exact: true,
-        });
-        // This control updates router search state asynchronously. Verify the
-        // eventual controlled value rather than check()'s immediate DOM read.
-        await reveal.click();
-        await expect(reveal).toBeChecked();
-        await expect(page).toHaveURL(/sensitive=true/);
-        await expect.poll(() => sensitiveReads.includes(true)).toBe(true);
-      }
+      await expect(page.getByRole("checkbox", { name: "Reveal sensitive answers (audited)", exact: true })).toHaveCount(0);
       await page
         .getByRole("button", {
           name: "Open response " + responseId,
@@ -314,14 +304,17 @@ for (const state of states)
         })
         .click();
       const dialog = page.getByRole("dialog");
-      if (state === "response sensitive reveal") {
+      if (state === "restricted sensitive response") {
+        await expect(dialog.getByText("This field requires sensitive-response access.", { exact: true })).toBeVisible();
+        await expect(dialog.getByText("Fictional sensitive answer", { exact: true })).toHaveCount(0);
+      } else if (state === "authorized sensitive response") {
         await expect(
           dialog.getByText("Fictional sensitive answer", { exact: true }),
         ).toBeVisible();
       } else {
         await expect(
-          dialog.getByText("Hidden by default", { exact: true }),
-        ).toHaveCount(1);
+          dialog.getByText("Fictional sensitive answer", { exact: true }),
+        ).toBeVisible();
         await dialog
           .getByRole("button", { name: "Review revision history", exact: true })
           .click();
@@ -335,9 +328,10 @@ for (const state of states)
         await expect(
           history.getByText("Fictional historical answer", { exact: true }),
         ).toBeVisible();
-        await expect(
-          history.getByText("Hidden by default", { exact: true }),
-        ).toBeVisible();
+        await expect(history.getByText("Fictional historical sensitive answer", { exact: true })).toBeVisible();
+        await expect(history.getByRole("checkbox")).toBeChecked();
+        await history.getByRole("checkbox").uncheck();
+        await expect(history.getByText("Hidden by default", { exact: true })).toBeVisible();
         await expect(history.getByRole("checkbox")).not.toBeChecked();
       }
     }
