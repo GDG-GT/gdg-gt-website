@@ -30,6 +30,34 @@ private artifacts, leased-object transport, free file caps and hosted evidence.
 A persistent supervised runtime remains an alternative. Keep the scanner private;
 do not run scans/exports in a 30-second browser request.
 
+## Function compiler and build warnings
+
+The root `tsconfig.json` also configures Vercel's Node function compiler. Keep
+`allowImportingTsExtensions` and `rewriteRelativeImportExtensions` together:
+the latter lets that compiler emit runnable `.js` imports from the explicit
+`.ts` imports used by shared Forms modules. App/node/browser project checks alone
+do not exercise this separate emit path. `serverless-build.test.mjs` compiles and
+runs the actual shared modules under the function compiler's NodeNext defaults.
+See [Vercel's compiler](https://github.com/vercel/vercel/blob/main/packages/node/src/typescript.ts)
+and [TypeScript import rewriting](https://www.typescriptlang.org/tsconfig/rewriteRelativeImportExtensions.html).
+
+`package.json` records reviewed install-script decisions with native build-tool
+approvals pinned to exact versions. The optional Speed Insights postinstall
+configuration check and the macOS fsevents package's unnecessary install hook are
+denied; runtime imports remain installed. Review changed scripts before renewing
+approvals. `npm install-scripts ls` should show no unreviewed installed packages.
+Workbox's glob override and Drei's BVH override are covered by actual file
+manifest/exclusion and accelerated-raycast lifecycle checks, plus production
+build and public startup/offline budgets. Sucrase uses its compatible patched
+release and no longer brings the old glob tree.
+
+Known remaining warnings: Excalidraw's current PNG encoder still depends on
+deprecated `sliced`; large editor chunks remain lazy-loaded and must continue to
+pass the public/offline byte budgets. Do not raise the chunk threshold merely to
+hide those warnings. The reported npm `cache-dir` warning was not reproduced by
+a clean local install, and no cache-related project environment variable was
+found in Vercel; its build-environment origin remains to be confirmed.
+
 ## Review before keys are available
 
 `node scripts/runtime-workers.mjs --plan` lists all eleven authenticated scheduled
