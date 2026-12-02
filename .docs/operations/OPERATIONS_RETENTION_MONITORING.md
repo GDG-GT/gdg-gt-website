@@ -4,6 +4,16 @@ Local implementation for PRD 26.8, 27.3 and 29.1. Hosted acceptance remains open
 
 ## Scheduled retention
 
+Worker lease checks use the partial `scheduled_jobs_running` index on job name
+and lock expiry, containing only running jobs. Migration 164 builds it concurrently
+outside a transaction block so historical job volume does not make every idle
+worker start read completed history. Do not remove run history or slow delivery
+to compensate for a missing index. The production-sized regression covers active
+worker exclusion, expired-lease retry and occurrence deduplication with 70,000
+historical records. After a concurrent build, verify `indisvalid` and `indisready`
+before recording the migration as applied; an interrupted build needs inspection
+before retrying. This optimization alone does not certify disk-budget recovery.
+
 Three separate daily UTC jobs use the existing server-only `CRON_SECRET`,
 browser-origin/cookie rejection, distributed occurrence locks, bounded leases,
 attempt limits and numeric run counters. Query-supplied retention waivers are
