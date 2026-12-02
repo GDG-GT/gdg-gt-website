@@ -27,6 +27,107 @@ function editRecord(f, overrides = {}) {
   return record;
 }
 describe("Forms public, draft, submission and own-response editing route contracts", () => {
+  it("returns an existing receipt only after verified access and never exposes its stored encrypted secret", async () => {
+    const f = fixture(),
+      accessToken = token(),
+      editToken = token();
+    f.row.one_response = true;
+    f.row.access_mode = "verified";
+    f.row.settings.access = "verified";
+    f.row.settings.verification = "campus";
+    f.single.set("form_access_tokens", {
+      id: ids.access,
+      used_count: 0,
+      use_limit: 100,
+      email_hash: riskHash(
+        "form-recipient:" + ids.form + ":" + address,
+        f.config.riskSecret,
+      ),
+      campus_subject_hash: "a".repeat(64),
+      campus_version_id: ids.version,
+      intended_email_encrypted: encryptPayload(
+        { email: address, name: "Fictional Person" },
+        f.config.encryptionSecret,
+      ),
+    });
+    f.results.set("read_existing_form_response", {
+      responseId: ids.response,
+      submittedAt: "2026-12-01T12:00:00Z",
+      bookings: [{ label: "Interview time", value: "5:45–6:00 PM" }],
+      editSecret: encryptPayload(
+        { token: editToken },
+        f.config.encryptionSecret,
+      ),
+    });
+    expect((await f.call(base)).statusCode).toBe(403);
+    expect(f.db.rpc).not.toHaveBeenCalledWith(
+      "read_existing_form_response",
+      expect.anything(),
+    );
+    const r = await f.call(base, "GET", undefined, {
+      "x-form-access": accessToken,
+    });
+    expect(r.statusCode).toBe(200);
+    expect(r.body.data.form.existingResponse).toMatchObject({
+      responseId: ids.response,
+      editToken,
+      bookings: [{ value: "5:45–6:00 PM" }],
+    });
+    expect(JSON.stringify(r.body)).not.toContain("editSecret");
+    expect(f.db.rpc).toHaveBeenCalledWith("read_existing_form_response", {
+      p_form: ids.form,
+      p_access_hash: tokenHash(accessToken),
+      p_actor: null,
+      p_identity_hash: riskHash(
+        "form-campus:" + "a".repeat(64),
+        f.config.riskSecret,
+      ),
+    });
+  });
+  it("requires a matching fresh campus proof as well as an edit capability after the old proof is rotated", async () => {
+    const f = fixture(),
+      editToken = token(),
+      accessToken = token();
+    editRecord(f, { access_token_id: ids.access, respondent_source: "campus" });
+    f.single.set("form_access_tokens", (query) =>
+      query.steps.some(
+        ([method, field]) => method === "eq" && field === "token_hash",
+      )
+        ? { id: ids.access, used_count: 0, use_limit: 100 }
+        : {
+            revoked_at: "2026-12-01T12:00:00Z",
+            campus_subject_hash: "a".repeat(64),
+          },
+    );
+    expect(
+      (await f.call(base + "/edits/load", "POST", { editToken })).statusCode,
+    ).toBe(403);
+    expect(
+      (await f.call(base + "/edits/load", "POST", { editToken, accessToken }))
+        .statusCode,
+    ).toBe(200);
+    const fresh = f.queries.findLast(
+      (q) =>
+        q.table === "form_access_tokens" &&
+        q.steps.some((s) => s[1] === "campus_subject_hash"),
+    );
+    expect(fresh.steps).toEqual(
+      expect.arrayContaining([
+        ["eq", "campus_subject_hash", "a".repeat(64)],
+        ["eq", "campus_version_id", ids.version],
+        ["is", "revoked_at", null],
+      ]),
+    );
+    f.single.set("form_access_tokens", (query) =>
+      query.steps.some((s) => s[1] === "token_hash")
+        ? null
+        : { revoked_at: "now", campus_subject_hash: "a".repeat(64) },
+    );
+    expect(
+      (await f.call(base + "/edits/load", "POST", { editToken, accessToken }))
+        .statusCode,
+    ).toBe(403);
+  });
   it("validates methods and publication availability without revealing private definitions", async () => {
     const f = fixture();
     expect((await f.call(base, "POST", {})).statusCode).toBe(405);

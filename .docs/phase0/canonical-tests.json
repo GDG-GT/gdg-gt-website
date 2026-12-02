@@ -164,7 +164,9 @@
     "202612010160_push_content.sql",
     "202612010161_form_bookings.sql",
     "202612010162_verified_member_aliases.sql",
-    "202612010163_preserve_booked_times.sql"
+    "202612010163_preserve_booked_times.sql",
+    "202612010164_scheduled_running_index.sql",
+    "202612020165_returning_form_respondent.sql"
   ],
   "tests": [
     {
@@ -824,6 +826,14 @@
       "passed": true
     },
     {
+      "name": "202612010164_scheduled_running_index.sql",
+      "passed": true
+    },
+    {
+      "name": "202612020165_returning_form_respondent.sql",
+      "passed": true
+    },
+    {
       "name": "001_security_foundation.sql",
       "passed": true
     },
@@ -1345,6 +1355,14 @@
     },
     {
       "name": "162_verified_member_aliases.sql",
+      "passed": true
+    },
+    {
+      "name": "164_scheduled_running_index.sql",
+      "passed": true
+    },
+    {
+      "name": "165_returning_form_respondent.sql",
       "passed": true
     },
     {

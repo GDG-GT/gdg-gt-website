@@ -229,7 +229,9 @@ export async function formRoutes(
     allowMethod(
       request,
       response,
-      operation && !["preview", "availability"].includes(operation) ? ["POST"] : ["GET"],
+      operation && !["preview", "availability"].includes(operation)
+        ? ["POST"]
+        : ["GET"],
     );
     await rate(
       "forms." +
@@ -469,11 +471,35 @@ export async function formRoutes(
         const originalAccess = checked(
           await db
             .from("form_access_tokens")
-            .select("revoked_at")
+            .select("revoked_at,campus_subject_hash")
             .eq("id", editResponse.access_token_id)
             .single(),
         );
-        if (originalAccess.revoked_at)
+        // A fresh, version-bound GT proof may replace the original proof that
+        // was rotated by signing in again. The edit capability is still needed.
+        const freshCampus =
+          originalAccess.revoked_at &&
+          originalAccess.campus_subject_hash &&
+          ["public", "verified"].includes(form.access_mode) &&
+          validToken(body.accessToken)
+            ? checked(
+                await db
+                  .from("form_access_tokens")
+                  .select("id,used_count,use_limit")
+                  .eq("form_id", form.id)
+                  .eq("token_type", "verified")
+                  .eq("token_hash", tokenHash(body.accessToken))
+                  .eq("campus_subject_hash", originalAccess.campus_subject_hash)
+                  .eq("campus_version_id", form.published_version_id)
+                  .is("revoked_at", null)
+                  .gt("expires_at", new Date().toISOString())
+                  .maybeSingle(),
+              )
+            : null;
+        if (
+          originalAccess.revoked_at &&
+          (!freshCampus || freshCampus.used_count >= freshCampus.use_limit)
+        )
           throw new ApiError(
             403,
             "ACCESS_REQUIRED",
@@ -684,14 +710,56 @@ export async function formRoutes(
       );
       return true;
     }
-    const bookedOptions = definition.fields.some(f => f.uniqueChoice)
-      ? checked(await db.rpc("form_booking_availability", { p_form: form.id, p_response: editResponse?.id || null })) : {};
+    const bookedOptions = definition.fields.some((f) => f.uniqueChoice)
+      ? checked(
+          await db.rpc("form_booking_availability", {
+            p_form: form.id,
+            p_response: editResponse?.id || null,
+          }),
+        )
+      : {};
     if (operation === "availability") {
       allowMethod(request, response, ["GET"]);
       sendJson(response, 200, { bookedOptions }, requestId);
       return true;
     }
     if (!operation) {
+      const previous =
+        form.one_response && (session || access)
+          ? checked(
+              await db.rpc("read_existing_form_response", {
+                p_form: form.id,
+                p_access_hash: rawAccess ? tokenHash(rawAccess) : null,
+                p_actor: session?.user.id || null,
+                p_identity_hash: campus
+                  ? riskHash(
+                      "form-campus:" + access.campus_subject_hash,
+                      config.riskSecret,
+                    )
+                  : session
+                    ? riskHash(
+                        "form-identity:" + session.user.id,
+                        config.riskSecret,
+                      )
+                    : null,
+              }),
+            )
+          : null;
+      const existingResponse = previous
+        ? {
+            responseId: previous.responseId,
+            submittedAt: previous.submittedAt,
+            bookings: previous.bookings,
+            ...(previous.editSecret
+              ? {
+                  editToken: decryptPayload(
+                    previous.editSecret,
+                    config.encryptionSecret,
+                  ).token,
+                }
+              : {}),
+          }
+        : undefined;
       // No owner, collaborator, token, private rule, or response-count projection.
       const settings = { ...definition.settings, access: "public" };
       delete settings.hold;
@@ -711,6 +779,7 @@ export async function formRoutes(
             version: published.version,
             respondentContext,
             bookedOptions,
+            ...(existingResponse ? { existingResponse } : {}),
             ssoAvailable:
               !!providerConfig(process.env) &&
               ["public", "verified"].includes(form.access_mode),

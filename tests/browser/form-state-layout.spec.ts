@@ -1,6 +1,81 @@
 import { test, expect, fictionalBuilderForm } from "./public-fixture";
 import type { Page, Locator } from "@playwright/test";
 
+test("returning GT respondent sees the saved booking and edits that response instead of booking twice", async ({
+  page,
+}) => {
+  const form = {
+    ...fictionalBuilderForm,
+    slug: "returning-fixture",
+    status: "Open",
+    version: 1,
+    versionId: "fbbb0000-0000-4000-8000-000000000019",
+    respondentContext: {
+      name: "Fictional Respondent",
+      email: "person@example.test",
+      source: "campus",
+    },
+    settings: { ...fictionalBuilderForm.settings, editing: true },
+    existingResponse: {
+      responseId: "fbbb0000-0000-4000-8000-000000000099",
+      submittedAt: "2026-12-01T12:00:00Z",
+      bookings: [
+        {
+          label: "Interview time on Friday, December 4",
+          value: "5:45–6:00 PM",
+        },
+      ],
+      editToken: "e".repeat(43),
+    },
+  };
+  const writes: string[] = [];
+  await page.route("**/api/v1/forms/returning-fixture**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (route.request().method() === "POST") writes.push(path);
+    if (path.endsWith("/edits/load"))
+      return route.fulfill({
+        json: {
+          data: {
+            form: { ...form, existingResponse: undefined },
+            responseId: form.existingResponse.responseId,
+            revision: 0,
+            answers: {},
+            respondent: {
+              name: "Fictional Respondent",
+              email: "person@example.test",
+            },
+          },
+        },
+      });
+    return route.fulfill({ json: { data: { form } } });
+  });
+  await page.goto("/forms/returning-fixture#access=" + "a".repeat(43));
+  await expect(
+    page.getByRole("heading", { name: "You’ve already responded." }),
+  ).toBeVisible();
+  await expect(page.getByText("5:45–6:00 PM")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Submit response", exact: true }),
+  ).toHaveCount(0);
+  await expect(page.getByLabel("Your name *")).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: test.info().outputPath("existing-booking.png"),
+    fullPage: true,
+  });
+  await page
+    .getByRole("button", { name: "Review or change your response" })
+    .click();
+  await expect(page.getByLabel("Your name *")).toHaveValue(
+    "Fictional Respondent",
+  );
+  expect(writes).toEqual(["/api/v1/forms/returning-fixture/edits/load"]);
+});
+
 async function contentInset(panel: Locator) {
   await expect(panel).toBeVisible();
   const result = await panel.evaluate((element) => {

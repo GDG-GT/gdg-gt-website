@@ -88,6 +88,91 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("FORM-TEST-031: respondent identity, submission, privacy and recovery UI", () => {
+  it("reloads the saved receipt if another tab submitted while this form was open", async () => {
+    const form = fixture();
+    let committed = false;
+    apiMock.mockImplementation(async (path: string) => {
+      if (path.endsWith("/submissions")) {
+        committed = true;
+        throw new ApiFailure(409, "DUPLICATE", "This record already exists.");
+      }
+      return {
+        form: {
+          ...form,
+          ...(committed
+            ? {
+                existingResponse: {
+                  responseId: "own-response",
+                  submittedAt: "2026-12-01T12:00:00Z",
+                  bookings: [],
+                },
+              }
+            : {}),
+        },
+      };
+    });
+    mount();
+    await fill();
+    submit();
+    await screen.findByRole("heading", { name: "You’ve already responded." });
+    expect(
+      screen.queryByRole("button", { name: "Submit response" }),
+    ).toBeNull();
+    expect(
+      apiMock.mock.calls.filter(([path]) => path.endsWith("/submissions")),
+    ).toHaveLength(1);
+  });
+  it("recognizes the existing reservation before showing any fresh fields and opens only that response for editing", async () => {
+    const form = fixture();
+    const existingResponse = {
+      responseId: "own-response",
+      submittedAt: "2026-12-01T12:00:00Z",
+      bookings: [{ label: "Interview time", value: "5:45–6:00 PM" }],
+      editToken: "e".repeat(43),
+    };
+    apiMock.mockImplementation(async (path: string) =>
+      path.endsWith("/edits/load")
+        ? {
+            form,
+            responseId: "own-response",
+            revision: 1,
+            answers: { [form.fields[0].id]: "My saved answer" },
+            respondent: {
+              name: "Fictional Person",
+              email: "person@example.test",
+            },
+          }
+        : { form: { ...form, existingResponse } },
+    );
+    mount("#access=" + "a".repeat(43));
+    await screen.findByRole("heading", { name: "You’ve already responded." });
+    expect(screen.getByText("5:45–6:00 PM")).toBeTruthy();
+    expect(screen.queryByLabelText("Your name *")).toBeNull();
+    expect(
+      screen.queryByText(
+        "Your response is not saved until you complete the final step.",
+      ),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Submit response" }),
+    ).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Review or change your response" }),
+    );
+    await screen.findByDisplayValue("My saved answer");
+    expect(apiMock).toHaveBeenCalledWith(
+      "/forms/fictional/edits/load",
+      expect.objectContaining({
+        body: {
+          editToken: existingResponse.editToken,
+          accessToken: "a".repeat(43),
+        },
+      }),
+    );
+    expect(
+      apiMock.mock.calls.some(([path]) => path.endsWith("/submissions")),
+    ).toBe(false);
+  });
   it("keeps a neutral loading state until the actual access method and SSO availability arrive together", async () => {
     let resolve!: (value: { method: string; available: boolean }) => void;
     const options = new Promise<{ method: string; available: boolean }>(

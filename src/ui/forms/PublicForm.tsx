@@ -63,6 +63,12 @@ type RespondentForm = FormDefinition & {
   copyAvailable?: boolean;
   ssoAvailable?: boolean;
   bookedOptions?: Record<string, string[]>;
+  existingResponse?: {
+    responseId: string;
+    submittedAt: string;
+    bookings: { label: string; value: string }[];
+    editToken?: string;
+  };
 };
 
 export default function PublicForm() {
@@ -415,12 +421,16 @@ function RespondentFormRuntime({
           email: data.form.respondentContext?.email || "",
         };
         setRespondent(initial);
+        if (data.form.existingResponse) {
+          setAnswers({});
+          setCopyRequested(false);
+        }
         savedAnswers.current = JSON.stringify({
           answers: {},
           respondent: initial,
           copyRequested: false,
         });
-        if (tokens.resume && !preview) {
+        if (tokens.resume && !preview && !data.form.existingResponse) {
           const draft = await api<{
             answers: Record<string, Answer>;
             respondent: { name: string; email: string };
@@ -481,6 +491,7 @@ function RespondentFormRuntime({
   useEffect(() => {
     if (
       !form?.fields.some((field) => field.uniqueChoice) ||
+      form.existingResponse ||
       preview ||
       tokens.edit ||
       accessRequired ||
@@ -518,6 +529,7 @@ function RespondentFormRuntime({
   }, [
     form?.versionId,
     form?.fields,
+    form?.existingResponse,
     preview,
     tokens.edit,
     tokens.access,
@@ -868,6 +880,11 @@ function RespondentFormRuntime({
         );
         return;
       }
+      if (e.code === "DUPLICATE" && original.action === "submissions") {
+        submission.current = undefined;
+        setLoadAttempt((value) => value + 1);
+        return;
+      }
       setError((e as Error).message);
       if (e instanceof ApiFailure && e.code === "SLOT_TAKEN") {
         const booked = await refreshAvailability().catch(() => undefined);
@@ -1107,7 +1124,49 @@ function RespondentFormRuntime({
           />
         )}
 
-        {submitted ? (
+        {form.existingResponse && !tokens.edit && !preview ? (
+          <div className="gt-success">
+            <CheckCircle2 size={48} />
+            <h1 ref={heading} tabIndex={-1}>
+              You’ve already responded.
+            </h1>
+            <p>
+              Your response is saved. You can’t submit a second response to this
+              form.
+            </p>
+            {form.existingResponse.bookings.map((booking, index) => (
+              <p key={index}>
+                <strong>{booking.label}</strong>
+                <br />
+                {booking.value}
+              </p>
+            ))}
+            {form.existingResponse.editToken ? (
+              <Button
+                onClick={() => {
+                  const edit = form.existingResponse!.editToken!;
+                  editToken.current = edit;
+                  setTokens((previous) => ({
+                    ...previous,
+                    edit,
+                    resume: undefined,
+                  }));
+                  focusTarget.current = { kind: "heading" };
+                }}
+              >
+                Review or change your response
+              </Button>
+            ) : (
+              <p>To request a change, contact the chapter.</p>
+            )}
+            <Link to="/contact">
+              Contact the chapter <ArrowRight size={15} />
+            </Link>
+            <Link to="/events">
+              Explore upcoming events <ArrowRight size={15} />
+            </Link>
+          </div>
+        ) : submitted ? (
           <div className="gt-success">
             <CheckCircle2 size={48} />
             <h1 ref={heading} tabIndex={-1}>
@@ -1559,7 +1618,7 @@ function RespondentFormRuntime({
           </p>
         </section>
       )}
-      {!submitted && (
+      {!submitted && (!form.existingResponse || tokens.edit || preview) && (
         <p className="gt-form-bottom-note">
           Your response is not saved until you complete the final step.
         </p>
