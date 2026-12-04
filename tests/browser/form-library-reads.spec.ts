@@ -147,3 +147,49 @@ test("library retains failed reads and proposed titles, pauses writes and clears
     ),
   ).toBe(true);
 });
+
+test("form templates remain readable while library access is rechecked", async ({
+  page,
+  fixture,
+}, info) => {
+  fixture.authenticated = true;
+  fixture.formLibrary = true;
+  let reads = 0;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/v1/admin/forms?**", async (route) => {
+    if (++reads > 1) await pending;
+    await route.fallback();
+  });
+  try {
+    await page.goto("/admin/forms");
+    const templates = page.locator(".gt-forms-template-panel > button");
+    await expect(templates).toHaveCount(5);
+    await expect(templates.first()).toBeEnabled();
+    await page
+      .getByRole("button", { name: "Recheck form library", exact: true })
+      .click();
+    await expect.poll(() => reads).toBe(2);
+    // Let the disabled styling paint while the inventory read stays pending.
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    }));
+    for (const template of await templates.all()) {
+      await expect(template).toBeDisabled();
+      await expect(template).toHaveCSS("opacity", "1");
+    }
+    expect(await accessibility(page)).toEqual([]);
+    await page.screenshot({
+      path: info.outputPath("form-templates-rechecking.png"),
+      fullPage: true,
+    });
+    release();
+    await expect(templates.first()).toBeEnabled();
+    expect(fixture.writes).toEqual([]);
+    expect(fixture.unexpected).toEqual([]);
+  } finally {
+    release();
+  }
+});

@@ -621,6 +621,9 @@ test("member identity remains readable while Wallet issuance refreshes its inven
       page.getByRole("heading", { name: "Wallet pass ready" }),
     ).toBeVisible();
     await expect(selected).toBeDisabled();
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    }));
     // Identity stays readable even while selection is temporarily unavailable.
     await expect(selected).toHaveCSS("opacity", "1");
     // Keep the pending state deterministic, including the member's name/email

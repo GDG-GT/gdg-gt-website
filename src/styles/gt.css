@@ -4524,6 +4524,11 @@ fieldset.gt-event-fields {
   padding: 16px 0;
   border-bottom: 1px solid #e3d3c4;
 }
+.gt-forms-template-panel > button:disabled {
+  /* Access rechecks pause creation without fading template descriptions. */
+  opacity: 1;
+  cursor: not-allowed;
+}
 .gt-template-icon {
   color: #ae7753;
   margin-top: 3px;

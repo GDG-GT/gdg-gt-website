@@ -1,3 +1,9 @@
+## December 4 full-run contrast follow-up
+
+The first repair run 47352208161 completed with every original failure passing. Chromium/mobile/Firefox shards are green; WebKit completed 783 cases plus six expected skips and one additional intermittent Forms-library contrast failure. The access recheck disables template cards and the global disabled-button opacity faded their nested titles/descriptions to ratios 2.2/2.05. Keep the cards readable while creation stays disabled, matching the Wallet correction.
+
+A new held-inventory-read browser regression waits for two animation frames so the disabled state has actually painted; it fails on the old CSS at opacity 0.5. Wallet's pending regression now uses that same paint boundary. No arbitrary delay, retry, timeout or accessibility exclusion added. Build, typechecks, changed-file lint, public/offline budgets, compiled public SSR and secret scan pass. All 84 Forms read/write-recovery and both contrast cases pass across all six profiles. Full first-run totals are 2,356 passes, thirteen expected skips and this one new contrast failure. The follow-up needs one source push and fresh full CI acceptance. Desktop/mobile pending template captures reviewed. Preserve unrelated supabase/.temp/cli-latest and tmp/.
+
 ## December 4 browser verification repair
 
 Completed CI 47245740704 had 2,319 passing browser cases, 32 failures and 13 intentional skips. Thirty failures also existed on pre-cost-change run 46905733537: the shared fixture rejected the new SSO-options read (18), keyboard navigation ignored the interleaved pin buttons (6), and the pending workspace route expected the inner hidden status rather than the visible workspace readiness status (6). The two additional WebKit Wallet contrast failures came from the global disabled-button opacity fading member identity to 50 percent while inventory refreshed.
