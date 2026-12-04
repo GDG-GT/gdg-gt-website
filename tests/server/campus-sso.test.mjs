@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { campusSsoRoutes } from "../../server/campus-sso.mjs";
+import { assertFormIntakeOpen } from "../../server/lib/form-intake.mjs";
 import { token, tokenHash } from "../../server/lib/security.mjs";
 import {
   encryptPayload,
@@ -143,6 +144,36 @@ function setup() {
   };
 }
 describe("campus sign-in purpose and browser binding", () => {
+  it("uses inclusive opening and closing boundaries", () => {
+    const now = Date.parse("2026-12-04T18:30:00Z");
+    expect(() => assertFormIntakeOpen({ state: "Open", closes_at: new Date(now).toISOString() }, now))
+      .toThrow("This form is no longer accepting responses.");
+    expect(() => assertFormIntakeOpen({ state: "Scheduled", opens_at: new Date(now).toISOString() }, now))
+      .not.toThrow();
+  });
+  it.each([
+    ["Closed", null, null, "FORM_CLOSED"],
+    ["Open", null, "2000-01-01T00:00:00Z", "FORM_CLOSED"],
+    ["Scheduled", "2199-01-01T00:00:00Z", null, "FORM_NOT_OPEN"],
+  ])("rejects intake %s/%s/%s consistently at discovery and start", async (state, opens_at, closes_at, code) => {
+    for (const endpoint of ["options?form=fixture-form", "start"]) {
+      const f = setup();
+      Object.assign(f.forms, { state, opens_at, closes_at });
+      await expect(f.run(f.request(endpoint, endpoint === "start" ? { purpose: "form", slug: "fixture-form" } : undefined)))
+        .rejects.toMatchObject({ status: 409, code });
+      expect(f.query.insert).not.toHaveBeenCalled();
+      expect(f.fetchImpl).not.toHaveBeenCalled();
+      expect(f.headers.Location).toBeUndefined();
+    }
+  });
+  it("offers campus sign-in once a scheduled form's opening time has passed", async () => {
+    const f = setup();
+    Object.assign(f.forms, { state: "Scheduled", opens_at: "2000-01-01T00:00:00Z" });
+    await f.run(f.request("options?form=fixture-form"));
+    expect(JSON.parse(f.response.end.mock.calls[0][0]).data).toEqual({ available: true, method: "campus" });
+    await f.run(f.request("start", { purpose: "form", slug: "fixture-form" }));
+    expect(f.query.insert).toHaveBeenCalledOnce();
+  });
   it("requires chapter gate before starting workspace SSO", async () => {
     const f = setup();
     f.store.validGate.mockResolvedValue(false);

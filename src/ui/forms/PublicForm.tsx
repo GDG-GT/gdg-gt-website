@@ -195,6 +195,7 @@ function RespondentFormRuntime({
     [loading, setLoading] = useState(true),
     [loadError, setLoadError] = useState(""),
     [loadStatus, setLoadStatus] = useState<number>(),
+    [availability, setAvailability] = useState<"FORM_CLOSED" | "FORM_NOT_OPEN">(),
     [loadAttempt, setLoadAttempt] = useState(0),
     [online, setOnline] = useState(navigator.onLine),
     [pending, setPending] = useState(false),
@@ -377,6 +378,7 @@ function RespondentFormRuntime({
     setLoading(true);
     setLoadError("");
     setLoadStatus(undefined);
+    setAvailability(undefined);
     setAccessRequired(false);
     setAccessOptions(undefined);
     const load = async () => {
@@ -464,6 +466,8 @@ function RespondentFormRuntime({
         if (!controller.signal.aborted) {
           setLoadError(e.message);
           setLoadStatus(e instanceof ApiFailure ? e.status : undefined);
+          if (e instanceof ApiFailure && (e.code === "FORM_CLOSED" || e.code === "FORM_NOT_OPEN"))
+            setAvailability(e.code);
           if (e instanceof ApiFailure && e.code === "ACCESS_REQUIRED") {
             try {
               const options = await api<{ method: string; available: boolean }>(
@@ -479,6 +483,8 @@ function RespondentFormRuntime({
               setLoadStatus(
                 error instanceof ApiFailure ? error.status : undefined,
               );
+              if (error instanceof ApiFailure && (error.code === "FORM_CLOSED" || error.code === "FORM_NOT_OPEN"))
+                setAvailability(error.code);
             }
           }
         }
@@ -559,6 +565,7 @@ function RespondentFormRuntime({
     identityErrors,
     error,
     feedback,
+    availability,
   ]);
   if (stopped)
     return (
@@ -572,6 +579,21 @@ function RespondentFormRuntime({
           chapter if you need the outcome checked before submitting another
           response.
         </EmptyState>
+      </div>
+    );
+  if (!loading && availability)
+    return (
+      <div className="gt-public-form-page">
+        <section className="gt-public-form-sheet gt-form-access" aria-labelledby="form-availability-title">
+          <Brand compact />
+          <h1 id="form-availability-title" ref={heading} tabIndex={-1}>
+            {availability === "FORM_CLOSED" ? "This form is closed" : "This form is not open yet"}
+          </h1>
+          <p>{availability === "FORM_CLOSED"
+            ? "This form is no longer accepting responses."
+            : "Please check back when the form opens."}</p>
+          <Link to="/contact">Contact the chapter</Link>
+        </section>
       </div>
     );
   if (!loading && accessRequired && accessOptions)
@@ -688,6 +710,10 @@ function RespondentFormRuntime({
             slug={slug}
             disabled={pending || !!uncertain}
             onRedirecting={setSsoRedirecting}
+            onFormUnavailable={(code) => {
+              focusTarget.current = { kind: "heading" };
+              setAvailability(code);
+            }}
           />
           <Link to="/contact">Contact the chapter</Link>
         </section>
@@ -745,9 +771,9 @@ function RespondentFormRuntime({
     !preview &&
     !submitted &&
     !responseId.current &&
-    (form.status !== "Open" ||
+    (!["Open", "Scheduled"].includes(form.status) ||
       (settings.opensAt && new Date(settings.opensAt) > new Date()) ||
-      (settings.closesAt && new Date(settings.closesAt) < new Date()));
+      (settings.closesAt && new Date(settings.closesAt) <= new Date()));
   if (closed)
     return (
       <div className="gt-public-form-page">
@@ -1331,6 +1357,10 @@ function RespondentFormRuntime({
                       slug={slug}
                       disabled={pending || !!uncertain || uploading.length > 0}
                       onRedirecting={setSsoRedirecting}
+                      onFormUnavailable={(code) => {
+                        focusTarget.current = { kind: "heading" };
+                        setAvailability(code);
+                      }}
                     />
                   )}
                   <Field label="Your name *">

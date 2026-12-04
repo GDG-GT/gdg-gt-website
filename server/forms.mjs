@@ -19,6 +19,7 @@ import { token, tokenHash, validToken, riskHash } from "./lib/security.mjs";
 import { encryptPayload, decryptPayload } from "./lib/encryption.mjs";
 import { mailConfig } from "./delivery.mjs";
 import { draftDaysRemaining } from "./lib/form-lifetime.mjs";
+import { assertFormIntakeOpen } from "./lib/form-intake.mjs";
 import { formRespondentSchema } from "../shared/form-respondent.mjs";
 import {
   formLibraryQuerySchema,
@@ -509,9 +510,15 @@ export async function formRoutes(
     }
     if (
       !form.published_version_id ||
-      ["Draft", "Archived"].includes(form.state)
+      ["Draft", "Archived"].includes(form.state) ||
+      form.permanently_deleted_at
     )
       throw new ApiError(404, "NOT_FOUND", "This form is not available.");
+    if (
+      !operation &&
+      (form.access_mode !== "public" || form.settings?.verification === "campus")
+    )
+      assertFormIntakeOpen(form);
     let session = null,
       access = null;
     const rawAccess = body?.accessToken || request.headers["x-form-access"];
@@ -762,6 +769,9 @@ export async function formRoutes(
         : undefined;
       // No owner, collaborator, token, private rule, or response-count projection.
       const settings = { ...definition.settings, access: "public" };
+      // Availability can change without republishing the immutable questions.
+      if (form.opens_at !== undefined) settings.opensAt = form.opens_at || "";
+      if (form.closes_at !== undefined) settings.closesAt = form.closes_at || "";
       delete settings.hold;
       delete settings.retentionDays;
       delete settings.oneResponse;

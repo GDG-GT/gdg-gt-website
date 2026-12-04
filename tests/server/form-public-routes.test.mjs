@@ -27,6 +27,36 @@ function editRecord(f, overrides = {}) {
   return record;
 }
 describe("Forms public, draft, submission and own-response editing route contracts", () => {
+  it("projects the current availability window instead of stale published dates", async () => {
+    const f = fixture();
+    f.published.definition.settings.opensAt = "2199-01-01T00:00:00Z";
+    Object.assign(f.row, { state: "Scheduled", opens_at: "2000-01-01T00:00:00Z", closes_at: null });
+    const result = await f.call(base);
+    expect(result.body.data.form.status).toBe("Scheduled");
+    expect(result.body.data.form.settings).toMatchObject({ opensAt: f.row.opens_at, closesAt: "" });
+  });
+  it.each(["verified", "invited", "unlisted", "internal", "public"])(
+    "shows a minimal closed state before authentication for %s protected forms",
+    async (mode) => {
+      const f = fixture();
+      Object.assign(f.row, { state: "Closed", access_mode: mode });
+      f.row.settings.verification = "campus";
+      const response = await f.call(base, "GET", undefined, { cookie: "" });
+      expect(response.statusCode).toBe(409);
+      expect(response.body.error.code).toBe("FORM_CLOSED");
+      expect(response.body.data).toBeUndefined();
+      expect(JSON.stringify(response.body)).not.toContain(f.definition.title);
+      expect(f.queries.every(q => q.table === "forms")).toBe(true);
+      expect(f.store.validateSession).not.toHaveBeenCalled();
+      expect(f.db.rpc).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["Draft", "Archived", "deleted"])("keeps %s forms hidden instead of disclosing their closure", async (state) => {
+    const f = fixture();
+    Object.assign(f.row, { state: state === "deleted" ? "Closed" : state, access_mode: "verified" });
+    if (state === "deleted") f.row.permanently_deleted_at = new Date().toISOString();
+    expect((await f.call(base, "GET", undefined, { cookie: "" })).statusCode).toBe(404);
+  });
   it("returns an existing receipt only after verified access and never exposes its stored encrypted secret", async () => {
     const f = fixture(),
       accessToken = token(),

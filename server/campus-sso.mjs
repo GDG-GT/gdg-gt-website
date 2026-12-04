@@ -19,6 +19,7 @@ import {
 import { encryptPayload, decryptPayload } from "./lib/encryption.mjs";
 import { databaseResult as checked, slug } from "./lib/validation.mjs";
 import { providerConfig, verifiedGtIdentity } from "./lib/gt-sso.mjs";
+import { assertFormIntakeOpen } from "./lib/form-intake.mjs";
 import { requireSession, requireCsrf } from "./auth.mjs";
 const flowCookie = (config) =>
   config.secureCookies ? "__Host-gdg_campus_flow" : "gdg_dev_campus_flow";
@@ -88,17 +89,18 @@ export async function campusSsoRoutes(
       await db
         .from("forms")
         .select(
-          "id,access_mode,settings,state,published_version_id,permanently_deleted_at",
+          "id,access_mode,settings,state,opens_at,closes_at,published_version_id,permanently_deleted_at",
         )
         .eq("slug", parsed.data)
         .maybeSingle(),
     );
     if (
       !form?.published_version_id ||
-      ["Draft", "Archived"].includes(form.state) ||
+      !["Open", "Scheduled", "Closed"].includes(form.state) ||
       form.permanently_deleted_at
     )
       return reply({ available: false, method: "link" });
+    assertFormIntakeOpen(form);
     return reply({
       available:
         !!provider &&
@@ -210,17 +212,16 @@ export async function campusSsoRoutes(
       );
       if (
         !form?.published_version_id ||
-        !["Open", "Scheduled"].includes(form.state) ||
+        !["Open", "Scheduled", "Closed"].includes(form.state) ||
         form.permanently_deleted_at ||
-        !["public", "verified", "internal"].includes(form.access_mode) ||
-        (form.opens_at && new Date(form.opens_at) > new Date()) ||
-        (form.closes_at && new Date(form.closes_at) <= new Date())
+        !["public", "verified", "internal"].includes(form.access_mode)
       )
         throw new ApiError(
           403,
           "ACCESS_REQUIRED",
           "Use this form's invitation or current access link.",
         );
+      assertFormIntakeOpen(form);
       context.formId = form.id;
       context.versionId = form.published_version_id;
       if (form.access_mode === "internal") {

@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState } from "react";
 import { Button } from "@/ui/primitives";
-import { api } from "@/lib/api";
+import { api, ApiFailure } from "@/lib/api";
 import { NavigationSafetyContext } from "@/contexts/NavigationSafetyContext";
 export default function GeorgiaTechSsoOption({
   purpose = "login",
@@ -9,6 +9,7 @@ export default function GeorgiaTechSsoOption({
   link = false,
   disabled = false,
   onRedirecting,
+  onFormUnavailable,
   available: knownAvailable,
 }: {
   available?: boolean;
@@ -18,6 +19,7 @@ export default function GeorgiaTechSsoOption({
   link?: boolean;
   disabled?: boolean;
   onRedirecting?: (value: boolean) => void;
+  onFormUnavailable?: (code: "FORM_CLOSED" | "FORM_NOT_OPEN") => void;
 }) {
   const [discoveredAvailable, setAvailable] = useState(false),
     [busy, setBusy] = useState(false),
@@ -65,6 +67,15 @@ export default function GeorgiaTechSsoOption({
           window.location.assign(u.href);
         })
         .catch((e) => {
+          if (
+            purpose === "form" && onFormUnavailable && e instanceof ApiFailure &&
+            (e.code === "FORM_CLOSED" || e.code === "FORM_NOT_OPEN")
+          ) {
+            setBusy(false);
+            onRedirecting?.(false);
+            onFormUnavailable(e.code);
+            return;
+          }
           setError(
             e instanceof Error
               ? e.message
