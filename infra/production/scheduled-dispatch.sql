@@ -16,6 +16,7 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION gdg_security.dispatch_scheduled_job(text) FROM PUBLIC,anon,authenticated,service_role,gdg_realtime;
 CREATE TABLE IF NOT EXISTS gdg_security.scheduled_dispatch_rollback(jobid bigint PRIMARY KEY,command text NOT NULL,saved_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE gdg_security.scheduled_dispatch_rollback ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE gdg_security.scheduled_dispatch_rollback FROM PUBLIC,anon,authenticated,service_role,gdg_realtime;
 DO $$ DECLARE item record;BEGIN
  IF (SELECT count(*) FROM cron.job WHERE jobname IN('gdg-gt-form-schedules','gdg-gt-form-cleanup','gdg-gt-delivery','gdg-gt-task-overdue','gdg-gt-announcements','gdg-gt-newsletter-campaigns','gdg-gt-event-push','gdg-gt-session-cleanup','gdg-gt-notification-cleanup','gdg-gt-report-cache-cleanup','gdg-gt-operations-monitor'))<>11 THEN RAISE EXCEPTION 'EXPECTED_EXISTING_JOBS';END IF;
