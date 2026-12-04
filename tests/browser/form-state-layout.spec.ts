@@ -274,6 +274,18 @@ test("saved draft keeps its private resume link inset and offline notice readabl
 test('every workspace root keeps direct panel headings and actions inside its surface', async ({ page, fixture }) => {
   test.setTimeout(90000);
   fixture.authenticated = true;
+  let release!: () => void;
+  let backgroundReads = 0;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/v1/layout-background-read', async route => {
+    backgroundReads++;
+    await pending;
+    await route.fulfill({ status: 204, body: '' }).catch(() => {});
+  });
+  // A long-lived background read must not prevent checking the rendered UI.
+  await page.addInitScript(() => {
+    void fetch('/api/v1/layout-background-read').catch(() => {});
+  });
   // These roots deliberately exercise their retryable unavailable states;
   // populated finance/content/communications states use composition fixtures.
   const unavailable = new Set([
@@ -303,25 +315,43 @@ test('every workspace root keeps direct panel headings and actions inside its su
     '/admin/projects', '/admin/users', '/admin/site-status', '/admin/audit-log',
     '/admin/privacy', '/admin/operations', '/admin/guide', '/admin/profile', '/admin/notifications',
   ];
-  for (const path of paths) {
-    await page.goto(path);
-    await expect(page.locator('#workspace-content h1').first()).toBeVisible();
-    await page.waitForLoadState('networkidle');
-    const issues = await page.evaluate(() => {
-      const findings: string[] = [];
-      for (const panel of document.querySelectorAll('#workspace-content .gt-panel')) {
-        const box = panel.getBoundingClientRect();
-        if (!box.width || !box.height || getComputedStyle(panel).visibility === 'hidden') continue;
-        for (const child of panel.children) {
-          if (!child.matches('h1,h2,h3,p,button,a')) continue;
-          const r = child.getBoundingClientRect();
-          if (!r.width || !r.height || getComputedStyle(child).position === 'absolute') continue;
-          if (r.left - box.left < 12 || box.right - r.right < 12) findings.push(child.tagName + ': ' + child.textContent?.slice(0,80));
-        }
-      }
-      return findings;
-    });
-    expect(issues, path).toEqual([]);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path).toBe(true);
+  try {
+    for (const path of paths) {
+      await test.step(path, async () => {
+        const previousReads = backgroundReads;
+        await page.goto(path);
+        await expect(page.locator('#workspace-content h1').first()).toBeVisible();
+        await expect(page.getByRole('status', { name: 'Loading workspace', exact: true })).toHaveCount(0);
+        await expect.poll(() => backgroundReads).toBeGreaterThan(previousReads);
+        // Measure the rendered layout after its fonts and paint settle. A
+        // background connection is intentionally still open on every page.
+        await page.evaluate(async () => {
+          await document.fonts.ready;
+          await new Promise<void>(resolve => {
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+          });
+        });
+        const issues = await page.evaluate(() => {
+          const findings: string[] = [];
+          for (const panel of document.querySelectorAll('#workspace-content .gt-panel')) {
+            const box = panel.getBoundingClientRect();
+            if (!box.width || !box.height || getComputedStyle(panel).visibility === 'hidden') continue;
+            for (const child of panel.children) {
+              if (!child.matches('h1,h2,h3,p,button,a')) continue;
+              const r = child.getBoundingClientRect();
+              if (!r.width || !r.height || getComputedStyle(child).position === 'absolute') continue;
+              if (r.left - box.left < 12 || box.right - r.right < 12) findings.push(child.tagName + ': ' + child.textContent?.slice(0,80));
+            }
+          }
+          return findings;
+        });
+        expect(issues, path).toEqual([]);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path).toBe(true);
+      });
+    }
+    expect(fixture.writes).toEqual([]);
+    expect(fixture.unexpected).toEqual([]);
+  } finally {
+    release();
   }
 });
