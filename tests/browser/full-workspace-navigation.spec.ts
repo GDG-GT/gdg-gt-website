@@ -59,11 +59,18 @@ test("complete super-admin navigation stays keyboard reachable without losing th
       exact: true,
     }),
     last = navigation.getByRole("link", { name: "My profile", exact: true });
+  const controls = navigation.locator("a[href], button:not([disabled])");
+  // Each destination has both its link and a keyboard-accessible pin button.
+  // Check their real DOM order instead of assuming one Tab per destination.
+  await expect(controls).toHaveCount(routes.length * 2);
   await first.focus();
-  for (let i = 1; i < routes.length; i++)
+  await expect(first).toBeFocused();
+  for (let i = 1; i < routes.length * 2 - 1; i++) {
     // WebKit's default keyboard mode skips links with plain Tab. Option+Tab
     // traverses clickable items without changing a browser/OS preference.
     await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+    await expect(controls.nth(i)).toBeFocused();
+  }
   await expect(last).toBeFocused();
   await expect(last).toBeInViewport();
   await expect

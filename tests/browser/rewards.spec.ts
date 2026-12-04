@@ -575,3 +575,65 @@ test("fresh scanner sign-in keeps the gate and opens check-in without the public
     fullPage: true,
   });
 });
+
+test("member identity remains readable while Wallet issuance refreshes its inventory", async ({
+  page,
+  fixture,
+}, info) => {
+  fixture.authenticated = true;
+  let issued = false;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/v1/admin/rewards**", async (route) => {
+    if (route.request().method() === "GET") {
+      if (issued) await pending;
+      return route.fulfill({
+        json: { data: { ...inventory, walletAvailable: true } },
+      });
+    }
+    expect(route.request().postDataJSON()).toEqual({
+      memberId: member.id,
+      kind: "wallet",
+      label: "Fictional Wallet",
+    });
+    issued = true;
+    return route.fulfill({
+      json: {
+        data: {
+          id: "b2100000-0000-4000-8000-000000000005",
+          credential: "W".repeat(43),
+        },
+      },
+    });
+  });
+  try {
+    await page.goto("/admin/rewards");
+    const selected = page.getByRole("button", {
+      name: /Fictional Member.*25 pts/,
+    });
+    await selected.click();
+    await page.getByLabel("Credential label", { exact: true }).fill("Fictional Wallet");
+    await page.getByLabel("Credential type", { exact: true }).selectOption("wallet");
+    await page.getByRole("button", { name: "Issue credential", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: "Wallet pass ready" }),
+    ).toBeVisible();
+    await expect(selected).toBeDisabled();
+    // Identity stays readable even while selection is temporarily unavailable.
+    await expect(selected).toHaveCSS("opacity", "1");
+    // Keep the pending state deterministic, including the member's name/email
+    // and points, rather than racing an immediately fulfilled inventory read.
+    expect(await accessibility(page)).toEqual([]);
+    await page.screenshot({
+      path: info.outputPath("wallet-refresh-identity.png"),
+      fullPage: true,
+    });
+    release();
+    await expect(selected).toBeEnabled();
+    expect(fixture.unexpected).toEqual([]);
+  } finally {
+    release();
+  }
+});

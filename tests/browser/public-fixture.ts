@@ -359,6 +359,13 @@ export const test = base.extend<{
                   },
             ),
           });
+        // Ordinary password/gate fixtures have no institutional provider. SSO
+        // scenarios override this exact read with an explicit campus fixture.
+        // Do not accept arbitrary SSO endpoints, methods or form queries here.
+        if (path === "/sso/options" && request.method() === "GET" && !url.search) {
+          await reply(200, { available: false });
+          return;
+        }
         if (
           state.authenticated &&
           ["/auth/realtime-token", "/realtime/token"].includes(path)

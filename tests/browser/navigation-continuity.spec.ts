@@ -73,7 +73,7 @@ test("a pending destination module replaces the previous page immediately and co
       page.getByRole("heading", { name: /Welcome back/ }),
     ).toHaveCount(0, { timeout: 1000 });
     await expect(
-      page.getByRole("status", { name: "Loading page", exact: true }),
+      page.getByRole("status", { name: "Loading workspace", exact: true }),
     ).toBeVisible({ timeout: 1000 });
     release();
     await expect(page.locator("#workspace-content h1")).toHaveText("Forms");

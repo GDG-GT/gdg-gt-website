@@ -219,6 +219,11 @@
   color: inherit;
   cursor: pointer;
 }
+.rewards-member-list button:disabled {
+  /* Issuance locks selection; the member identity must remain readable. */
+  opacity: 1;
+  cursor: not-allowed;
+}
 .rewards-member-list button:hover,
 .rewards-member-list button.selected {
   background: var(--surface-soft, #f4e9e0);
