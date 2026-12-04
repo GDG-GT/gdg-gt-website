@@ -1,13 +1,6 @@
-import { runAppPushWorker } from "./app-push-worker.mjs";
 import { authorizeJob } from "./lib/job-authorization.mjs";
 import { ApiError, allowMethod, sendJson } from "./lib/http.mjs";
 import { databaseResult as checked } from "./lib/validation.mjs";
-import { cleanupUploads } from "./upload-cleanup.mjs";
-import { cleanupMedia } from "./media-cleanup.mjs";
-import { runDelivery } from "./delivery.mjs";
-import { runNewsletterWorker } from "./newsletter-worker.mjs";
-import { runPushWorker } from "./push-worker.mjs";
-import { pushConfig } from "./lib/push-transport.mjs";
 import { drainOperationalRetention } from "./lib/retention-worker.mjs";
 export { authorizeJob } from "./lib/job-authorization.mjs";
 export async function jobRoutes(request, response, { db, config, requestId }) {
@@ -72,6 +65,8 @@ export async function jobRoutes(request, response, { db, config, requestId }) {
     else if (match[1] === "announcements")
       counts = checked(await db.rpc("advance_chapter_announcements"));
     else if (match[1] === "event-push") {
+      const { pushConfig } = await import("./lib/push-transport.mjs");
+      const { runPushWorker } = await import("./push-worker.mjs");
       const settings = pushConfig(),
         queued =
           settings.enabled && settings.deliveryEnabled
@@ -87,6 +82,7 @@ export async function jobRoutes(request, response, { db, config, requestId }) {
           "Some event reminders need retry.",
         );
     } else if (match[1] === "newsletter-campaigns") {
+      const { runNewsletterWorker } = await import("./newsletter-worker.mjs");
       const schedules = checked(await db.rpc("advance_newsletter_campaigns")),
         delivery = await runNewsletterWorker({ db, limit: 25 }),
         providerEventsApplied = checked(
@@ -107,6 +103,8 @@ export async function jobRoutes(request, response, { db, config, requestId }) {
           "Some newsletter deliveries need retry.",
         );
     } else if (match[1] === "form-cleanup") {
+      const { cleanupUploads } = await import("./upload-cleanup.mjs");
+      const { cleanupMedia } = await import("./media-cleanup.mjs");
       const drafts = checked(
           await db.rpc("expire_form_drafts", { p_limit: 1000 }),
         ),
@@ -136,6 +134,8 @@ export async function jobRoutes(request, response, { db, config, requestId }) {
           "Some upload cleanup operations need retry.",
         );
     } else {
+      const { runDelivery } = await import("./delivery.mjs");
+      const { runAppPushWorker } = await import("./app-push-worker.mjs");
       counts = await runDelivery({ db, limit: 25 });
       const appPush = await runAppPushWorker({ db });
       for (const [name, value] of Object.entries(appPush)) counts["appPush" + name[0].toUpperCase() + name.slice(1)] = value;

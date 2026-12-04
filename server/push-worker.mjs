@@ -21,13 +21,14 @@ export async function runPushWorker({
     };
   if (!settings.enabled || !settings.deliveryEnabled) return outcome;
   const config = serverConfig(env),
-    sender = transport || createPushTransport(env),
     jobs = checked(
       await db.rpc("claim_event_push_jobs", {
         p_limit: limit,
       }),
     );
   outcome.claimed = jobs.length;
+  if (!jobs.length) return outcome;
+  const sender = transport || createPushTransport(env);
   for (const job of jobs) {
     let result = "retry",
       status = null;

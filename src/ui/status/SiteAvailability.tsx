@@ -11,13 +11,13 @@ import {
 import { readPublicSiteStatus } from "../../../shared/public-site-status-read.mjs";
 import { maintenanceExemptPath } from "../../../shared/site-status-policy.mjs";
 const storageKey = "gdg:public-availability:v1";
-function offlineSnapshot(): SiteState | undefined {
+function offlineSnapshot(maxAge = 30 * 86400000): SiteState | undefined {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey) || "null");
     if (
       !saved ||
       !Number.isFinite(saved.at) ||
-      Date.now() - saved.at > 30 * 86400000 ||
+      Date.now() - saved.at > maxAge ||
       saved.at > Date.now() + 60000
     )
       return;
@@ -76,16 +76,37 @@ export default function SiteAvailability({
     };
   }, [tick, bootstrap]);
   useEffect(() => {
-    const refresh = () => setTick((v) => v + 1),
-      timer = window.setInterval(refresh, 30000);
+    const refresh = () => {
+      if (document.hidden || !navigator.onLine) return;
+      // Other tabs publish this public-only snapshot. Reuse a recent check,
+      // while keeping maintenance freshness within the existing 30s window.
+      const recent = offlineSnapshot(25000);
+      if (recent) { setStatus(recent); setUnavailable(false); return; }
+      setTick((v) => v + 1);
+    };
+    const changed = () => {
+      try { localStorage.removeItem(storageKey); } catch { /* Optional storage. */ }
+      setTick((v) => v + 1);
+    };
+    const shared = (event: StorageEvent) => {
+      if (event.key !== storageKey) return;
+      if (event.newValue === null) { refresh(); return; }
+      const recent = offlineSnapshot(30000);
+      if (recent) { setStatus(recent); setUnavailable(false); }
+    };
+    const timer = window.setInterval(refresh, 30000);
     window.addEventListener("focus", refresh);
     window.addEventListener("online", refresh);
-    window.addEventListener("gdg:site-status-changed", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("storage", shared);
+    window.addEventListener("gdg:site-status-changed", changed);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener("focus", refresh);
       window.removeEventListener("online", refresh);
-      window.removeEventListener("gdg:site-status-changed", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("storage", shared);
+      window.removeEventListener("gdg:site-status-changed", changed);
     };
   }, []);
   useEffect(() => {

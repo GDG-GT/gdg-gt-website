@@ -15,8 +15,6 @@ export async function runNewsletterWorker({
   limit = 10,
 } = {}) {
   const config = serverConfig(env),
-    transport = createMailTransport(env),
-    mail = transport.config,
     jobs = checked(
       await db.rpc("claim_worker_jobs", {
         p_limit: Math.min(25, Math.max(1, limit)),
@@ -31,6 +29,8 @@ export async function runNewsletterWorker({
       failed: 0,
       lostLease: 0,
     };
+  if (!jobs.length) return result;
+  const transport = createMailTransport(env), mail = transport.config;
   try {
     for (const job of jobs) {
       let success = false,

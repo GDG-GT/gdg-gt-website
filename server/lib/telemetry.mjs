@@ -355,16 +355,20 @@ export function requestCounters(record) {
     );
   return counts;
 }
-export function createTelemetryLogger({ db, sink = console.info } = {}) {
+export function createTelemetryLogger({ db, sink = console.info, metrics = "all" } = {}) {
   return async (record) => {
     // record is constructed from an explicit allowlist above. Never spread a
     // provider/request/error object into it, even for debug environments.
     sink(JSON.stringify(record));
-    if (db) {
+    const counts = requestCounters(record);
+    // Full request logs remain in stdout. Successful high-frequency public/job
+    // requests need no metrics RPC: only alert signals are consumed by SQL.
+    if (metrics === "signals") delete counts.requests;
+    if (db && Object.keys(counts).length) {
       try {
         await db
           .rpc("record_operational_metrics", {
-            p_counts: requestCounters(record),
+            p_counts: counts,
           })
           .abortSignal(AbortSignal.timeout(1500));
       } catch {

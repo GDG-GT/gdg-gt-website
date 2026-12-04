@@ -1,4 +1,4 @@
-import handler from "../server/handler.mjs";
+import handler from "../server/runtime-handler.mjs";
 import { vercelApiAdapter } from "../server/lib/vercel-api-adapter.mjs";
 
 export default vercelApiAdapter(handler);

@@ -573,7 +573,7 @@ export default async function handler(request, response) {
         config: serverConfig(),
         db,
         store: new SecurityStore(db),
-        log: createTelemetryLogger({ db }),
+        log: createTelemetryLogger({ db, metrics: "signals" }),
       });
     }
   } catch (error) {

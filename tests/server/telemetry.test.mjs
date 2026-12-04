@@ -241,3 +241,14 @@ describe("OPS-TEST-002: monitoring boundaries and CSP reports", () => {
     ).rejects.toMatchObject({ status: 403 });
   });
 });
+
+describe('signal-only production metrics',()=>{
+ it('keeps every stdout record and persists all alert signals without a successful-request write',async()=>{
+  const rpc=vi.fn(()=>({abortSignal:vi.fn(async()=>({data:true}))})),sink=vi.fn();
+  const log=createTelemetryLogger({db:{rpc},sink,metrics:'signals'});
+  await log({routeTemplate:'/api/v1/site-status',status:200,dependencies:{}});
+  expect(sink).toHaveBeenCalledTimes(1);expect(rpc).not.toHaveBeenCalled();
+  await log({routeTemplate:'/api/v1/site-status',status:503,dependencies:{database:{failures:1,maxMs:900}}});
+  expect(sink).toHaveBeenCalledTimes(2);expect(rpc).toHaveBeenCalledWith('record_operational_metrics',{p_counts:{server_failures:1,database_failures:1,database_slow:1}});
+ });
+});
