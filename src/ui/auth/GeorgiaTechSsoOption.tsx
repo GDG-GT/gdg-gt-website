@@ -34,8 +34,10 @@ export default function GeorgiaTechSsoOption({
     let live = true;
     void api<{ available: boolean }>(
       "/sso/options" +
-        (purpose === "form" ? "?form=" + encodeURIComponent(slug || "") : ""),
-      {},
+        (purpose === "form"
+          ? "?form=" + encodeURIComponent(slug || "")
+          : link ? "?link=1" : ""),
+      { protected: link },
     )
       .then((r) => {
         if (live) setAvailable(r.available);
@@ -46,7 +48,7 @@ export default function GeorgiaTechSsoOption({
     return () => {
       live = false;
     };
-  }, [purpose, slug, knownAvailable]);
+  }, [purpose, slug, link, knownAvailable]);
   const start = () => {
     const run = () => {
       setBusy(true);

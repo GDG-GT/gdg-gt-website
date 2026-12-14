@@ -88,6 +88,7 @@ export async function createGateAccess({ store, config, response, settings }) {
       secure: config.secureCookies,
     }),
   );
+  return tokenHash(raw);
 }
 export async function requireSession(request, store, config) {
   const raw = readCookie(request.headers.cookie, config.sessionCookie);

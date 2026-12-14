@@ -67,6 +67,7 @@ function setup() {
   const store = {
     gateConfiguration: vi.fn(async () => ({ gate_version: 1 })),
     validGate: vi.fn(async () => true),
+    createGate: vi.fn(async () => {}),
     rateLimit: vi.fn(async () => ({ allowed: true })),
     audit: vi.fn(async () => {}),
     validateSession: vi.fn(async () => ({
@@ -228,6 +229,47 @@ describe("campus sign-in purpose and browser binding", () => {
       ).linkSession,
     ).toBe(f.forms.id);
   });
+  it("offers linking to a current account after its entrance cookie expires", async () => {
+    const f = setup(), r = f.request("options?link=1");
+    f.store.validGate.mockResolvedValue(false);
+    r.headers.cookie = `__Host-gdg_session=${f.raw}`;
+    await f.run(r);
+    expect(JSON.parse(f.response.end.mock.calls[0][0]).data).toEqual({ available: true });
+    expect(f.store.createGate).not.toHaveBeenCalled();
+    expect(f.store.validGate).not.toHaveBeenCalled();
+  });
+  it("never advertises account linking without a current session", async () => {
+    const f = setup();
+    await expect(f.run(f.request("options?link=1"))).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
+    expect(f.store.createGate).not.toHaveBeenCalled();
+  });
+  it("renews linking gate only after current session and CSRF proof", async () => {
+    const f = setup(), r = f.request("start", { purpose: "workspace", link: true });
+    f.store.validGate.mockResolvedValue(false);
+    r.headers.cookie = `__Host-gdg_session=${f.raw}`;
+    await expect(f.run(r)).rejects.toMatchObject({ code: "CSRF_INVALID" });
+    expect(f.store.createGate).not.toHaveBeenCalled();
+    expect(f.query.insert).not.toHaveBeenCalled();
+    r.headers["x-csrf-token"] = f.raw;
+    await f.run(r);
+    const context = decryptPayload(f.query.insert.mock.calls[0][0].context_encrypted, config.encryptionSecret);
+    expect(context).toMatchObject({ purpose: "workspace", linkActor: f.forms.id, linkSession: f.forms.id });
+    expect(f.store.createGate).toHaveBeenCalledWith(context.gateHash, 1);
+    expect(context.gateHash).not.toBe(tokenHash(f.g));
+    expect(f.headers["Set-Cookie"].join(";")).toContain("__Host-gdg_gate=");
+  });
+  it.each([null, { sessionId: "expired", user: { is_active: false } }])(
+    "does not renew the entrance for a revoked or inactive linking session",
+    async (session) => {
+      const f = setup(), r = f.request("start", { purpose: "workspace", link: true });
+      f.store.validateSession.mockResolvedValue(session);
+      r.headers.cookie = `__Host-gdg_session=${f.raw}`;
+      r.headers["x-csrf-token"] = f.raw;
+      await expect(f.run(r)).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
+      expect(f.store.createGate).not.toHaveBeenCalled();
+      expect(f.query.insert).not.toHaveBeenCalled();
+    },
+  );
   it.each(["invited", "unlisted"])(
     "cannot use SSO to bypass %s form",
     async (access_mode) => {

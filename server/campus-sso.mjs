@@ -20,7 +20,7 @@ import { encryptPayload, decryptPayload } from "./lib/encryption.mjs";
 import { databaseResult as checked, slug } from "./lib/validation.mjs";
 import { providerConfig, verifiedGtIdentity } from "./lib/gt-sso.mjs";
 import { assertFormIntakeOpen } from "./lib/form-intake.mjs";
-import { requireSession, requireCsrf } from "./auth.mjs";
+import { createGateAccess, requireSession, requireCsrf } from "./auth.mjs";
 const flowCookie = (config) =>
   config.secureCookies ? "__Host-gdg_campus_flow" : "gdg_dev_campus_flow";
 const unavailable = () =>
@@ -73,6 +73,10 @@ export async function campusSsoRoutes(
     allowMethod(request, response, ["GET"]);
     const formSlug = url.searchParams.get("form");
     if (!formSlug) {
+      if (url.searchParams.get("link") === "1") {
+        await requireSession(request, store, config);
+        return reply({ available: !!provider });
+      }
       let valid = false;
       try {
         await gate(request, store, config);
@@ -193,13 +197,17 @@ export async function campusSsoRoutes(
       provider: provider.provider,
     };
     if (input.purpose === "workspace") {
-      context.gateHash = await gate(request, store, config);
       if (input.link) {
         const current = await requireSession(request, store, config);
         await requireCsrf(request, current, store);
         context.linkActor = current.user.id;
         context.linkSession = current.sessionId;
-      }
+        // A signed-in account can outlive the 15-minute entrance cookie.
+        // Renew only after current session + CSRF proof; callback still checks
+        // the gate version and the same live linking actor/session in SQL.
+        const settings = await store.gateConfiguration(config.initialGateHash);
+        context.gateHash = await createGateAccess({ store, config, response, settings });
+      } else context.gateHash = await gate(request, store, config);
     } else {
       const form = checked(
         await db

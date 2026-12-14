@@ -105,6 +105,7 @@ type Intent = {
   title: string;
   consequence: string;
   lines: string[];
+  grantReview?: { current: TeamGrant[]; proposed: TeamGrant[] };
 };
 type Review = { kind: "save"; intent: Intent } | { kind: "abandon" };
 function TeamField({
@@ -755,34 +756,7 @@ function TeamWorkspaceContent() {
                         : `Transfer ${person} from ${name} to ${destination?.name || "the selected team"}. Source access ends and destination membership starts as Member. Officer privileges are not inherited. Reason: ${values.reason}`;
     const lines =
       mode === "permissions"
-        ? [
-            "Current grants:",
-            ...(grantsFor(workspace!).length ? [] : ["No page/action grants"]),
-            ...grantsFor(workspace!).map(
-              (grant) =>
-                `${grant.path}: ${
-                  ["create", "read", "update", "delete"]
-                    .filter(
-                      (action) => grant[action as keyof TeamGrant] === true,
-                    )
-                    .concat(grant.extras)
-                    .join(", ") || "No actions"
-                }`,
-            ),
-            "Proposed grants:",
-            ...(grants.length ? [] : ["No page/action grants"]),
-            ...grants.map(
-              (grant) =>
-                `${grant.path}: ${
-                  ["create", "read", "update", "delete"]
-                    .filter(
-                      (action) => grant[action as keyof TeamGrant] === true,
-                    )
-                    .concat(grant.extras)
-                    .join(", ") || "No actions"
-                }`,
-            ),
-          ]
+        ? []
         : mode === "update"
           ? [
               `Name: ${workspace!.team.name} → ${values.name}`,
@@ -803,6 +777,9 @@ function TeamWorkspaceContent() {
       title: name,
       consequence,
       lines,
+      ...(mode === "permissions"
+        ? { grantReview: { current: grantsFor(workspace!), proposed: structuredClone(grants) } }
+        : {}),
     };
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     openReview(
@@ -1074,7 +1051,35 @@ function TeamWorkspaceContent() {
                 ? review.intent.consequence
                 : ""}
           </DialogDescription>
-          {review?.kind === "save" && !!review.intent.lines.length && (
+          {review?.kind === "save" && review.intent.grantReview && (
+            <div className="gt-review-grants">
+              {([
+                ["Current grants:", review.intent.grantReview.current],
+                ["Proposed grants:", review.intent.grantReview.proposed],
+              ] as const).map(([title, entries]) => (
+                <section key={title} aria-label={title}>
+                  <h3>{title}</h3>
+                  {entries.length ? (
+                    <dl className="gt-review-details">
+                      {entries.map((grant) => (
+                        <div key={grant.path}>
+                          <dt>{teamGrantOptions.find(option => option.path === grant.path)?.label || grant.path}</dt>
+                          <dd>
+                            {["create", "read", "update", "delete"]
+                              .filter(action => grant[action as keyof TeamGrant] === true)
+                              .concat(grant.extras)
+                              .map(readable)
+                              .join(", ") || "No actions"}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  ) : <p>No page/action grants</p>}
+                </section>
+              ))}
+            </div>
+          )}
+          {review?.kind === "save" && !review.intent.grantReview && !!review.intent.lines.length && (
             <ul>
               {review.intent.lines.map((line, index) => (
                 <li key={index}>{line}</li>

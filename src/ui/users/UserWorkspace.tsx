@@ -508,7 +508,7 @@ function AccountDirectory() {
               {new Date(checkedRecord.at).toLocaleString()}
             </time>
           </p>
-          <dl>
+          <dl className="gt-review-details">
             {Object.entries(checkedRecord.record)
               .filter(([key]) =>
                 [
@@ -746,7 +746,8 @@ function AccountDirectory() {
             else if (heading.current?.isConnected) heading.current.focus();
             else document.getElementById("workspace-content")?.focus();
           }}
-          className={busy ? "[&>button]:hidden" : ""}
+          closeDisabled={busy}
+          aria-busy={busy}
           onEscapeKeyDown={(event) => {
             if (mutation.pending.current) event.preventDefault();
           }}
@@ -795,6 +796,16 @@ function AccountDirectory() {
             </dl>
           )}
           {error && <p role="alert">{error}</p>}
+          {busy && <p role="status">{needsRecheck || uncertain
+            ? "Checking saved account values. No change is being sent."
+            : "Saving account changes. Please wait for confirmation."}</p>}
+          {review?.kind === "save" && !busy && !canSave && !needsRecheck && !uncertain && !selectedChanged && (
+            <p role="status">{!isOnline
+              ? "Reconnect before confirming this account change."
+              : directory.error || selectedRead.error
+                ? "Account access could not be verified. Keep editing and retry loading the saved account."
+                : "Rechecking account access. Confirmation will be available when this finishes."}</p>
+          )}
           {review?.kind === "save" && (needsRecheck || uncertain) && recovery()}
           {review?.kind === "save" && selectedChanged && (
             <p role="alert">
@@ -862,7 +873,7 @@ function AccountDirectory() {
                   ? "Abandon recovery"
                   : review?.kind === "reload"
                     ? "Load saved account"
-                    : "Confirm account change"}
+                    : busy ? "Saving account…" : "Confirm account change"}
             </Button>
             <Button
               variant="secondary"

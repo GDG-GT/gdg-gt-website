@@ -92,7 +92,8 @@ test("long team grant review remains contained and keyboard reachable", async ({
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Current grants:");
   await expect(dialog).toContainText("Proposed grants:");
-  await expect(dialog).toContainText("/admin/projects");
+  await expect(dialog.locator("dt").filter({ hasText: "Private projects" }).first()).toBeVisible();
+  expect(await dialog.locator(".gt-review-grants section").count()).toBe(2);
   expect(await accessibility(page)).toEqual([]);
   const bounds = await dialog.boundingBox();
   const viewport = page.viewportSize()!;

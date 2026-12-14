@@ -48,6 +48,21 @@ describe("working campus sign-in controls", () => {
     expect(await screen.findByRole("button")).toHaveProperty("type", "button");
     expect(screen.getByRole("button")).toHaveProperty("disabled", true);
   });
+  it("discovers linking through the current account rather than the entrance cookie", async () => {
+    apiMock
+      .mockResolvedValueOnce({ available: true })
+      .mockRejectedValueOnce(new Error("Campus sign-in is temporarily unavailable."));
+    render(createElement(GeorgiaTechSsoOption, { link: true }));
+    const button = await screen.findByRole("button", { name: "Connect Georgia Tech sign-in" });
+    expect(apiMock).toHaveBeenCalledWith("/sso/options?link=1", { protected: true });
+    fireEvent.click(button);
+    await screen.findByRole("alert");
+    expect(apiMock).toHaveBeenLastCalledWith("/sso/start", {
+      method: "POST", protected: true,
+      body: { purpose: "workspace", returnTo: "/admin", link: true },
+    });
+    expect(button).toHaveProperty("disabled", false);
+  });
   it("rejects a redirect to an unexpected destination", async () => {
     apiMock
       .mockResolvedValueOnce({ available: true })
